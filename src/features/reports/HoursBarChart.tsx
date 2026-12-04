@@ -40,7 +40,7 @@ export function HoursBarChart({ data, color, unit = 'h', height = 180 }: HoursBa
             key={f}
             x1={0} x2={chartWidth}
             y1={y(niceMax * f)} y2={y(niceMax * f)}
-            stroke="#E5E7EB" strokeWidth={1}
+            stroke="#e6ddd6" strokeWidth={1}
           />
         ))}
 

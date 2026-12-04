@@ -3,8 +3,9 @@ import { supabase } from '@/lib/supabase'
 import type { Subscription } from '@/types'
 import { PLAN_LABELS } from '@/lib/constants'
 import { extractFunctionError } from '@/lib/functionsError'
+import { PLAN_MRR_USD } from '@/lib/planPricing'
 
-const PLAN_MRR: Record<string, number> = { free: 0, basic: 19.9, business: 39.9, professional: 99.9 }
+const PLAN_MRR = PLAN_MRR_USD
 
 function planLabel(plan: string) { return PLAN_LABELS[plan] ?? plan }
 

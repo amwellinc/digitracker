@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { TIMEZONE_OPTIONS, DEFAULT_TIMEZONE, todayInTz } from '../timezone'
+import { TIMEZONE_OPTIONS, DEFAULT_TIMEZONE, nextMidnightInTz, todayInTz } from '../timezone'
 
 describe('TIMEZONE_OPTIONS', () => {
   it('covers far more than the old 24-zone shortlist, including Europe/Prague', () => {
@@ -37,5 +37,17 @@ describe('todayInTz', () => {
 
   it('falls back to local date formatting for an invalid zone instead of throwing', () => {
     expect(todayInTz('Not/AZone')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+})
+
+describe('nextMidnightInTz', () => {
+  it('returns the next local midnight in a fixed-offset timezone', () => {
+    const next = nextMidnightInTz(new Date('2026-11-27T05:30:00.000Z'), 'Asia/Singapore')
+    expect(next.toISOString()).toBe('2026-11-27T16:00:00.000Z')
+  })
+
+  it('uses the daylight-saving offset after the local date changes', () => {
+    const next = nextMidnightInTz(new Date('2026-03-08T08:30:00.000Z'), 'America/Los_Angeles')
+    expect(next.toISOString()).toBe('2026-03-09T07:00:00.000Z')
   })
 })

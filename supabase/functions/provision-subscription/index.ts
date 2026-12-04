@@ -38,6 +38,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { sendInviteAndInvoiceEmail } from '../_shared/inviteEmail.ts'
+import { toStripeAmount } from '../_shared/stripeAmount.ts'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -114,6 +115,17 @@ Deno.serve(async (req) => {
     .eq('is_active', true)
     .maybeSingle()
   if (!planCfg) return json({ error: 'That plan is not currently available.' }, 400)
+
+  const { data: pricing, error: pricingError } = await admin
+    .from('plan_currency_pricing')
+    .select('price_monthly, price_annual')
+    .eq('plan_id', plan)
+    .eq('currency_code', currencyCode)
+    .maybeSingle()
+  if (pricingError) return json({ error: pricingError.message }, 500)
+  const selectedPrice = pricing
+    ? billingCycle === 'annual' ? pricing.price_annual : pricing.price_monthly
+    : billingCycle === 'annual' ? planCfg.price_annual : planCfg.price_monthly
 
   const { data: stripeSettings } = await admin
     .from('stripe_settings')
@@ -198,7 +210,7 @@ Deno.serve(async (req) => {
   })
   if (userErr) return await rollback(userErr.message)
 
-  await admin.from('subscriptions').insert({
+  const { error: subscriptionErr } = await admin.from('subscriptions').insert({
     sub_account:   code,
     plan,
     seats:         planCfg.max_seats,
@@ -206,10 +218,11 @@ Deno.serve(async (req) => {
     billing_cycle: billingCycle,
     company_name:  companyName,
   })
+  if (subscriptionErr) return await rollback(subscriptionErr.message)
 
   const priceForEmail = plan === 'free'
     ? 'Free'
-    : `${currencyCode} ${(billingCycle === 'annual' ? planCfg.price_annual : planCfg.price_monthly).toFixed(2)} / ${billingCycle === 'annual' ? 'year' : 'month'}`
+    : `${currencyCode} ${selectedPrice.toFixed(2)} / ${billingCycle === 'annual' ? 'year' : 'month'}`
 
   const primary = await sendInviteAndInvoiceEmail(admin, {
     companyName, adminName: adminName || companyName, adminEmail,
@@ -242,16 +255,19 @@ Deno.serve(async (req) => {
       `(${primary.error ?? 'unknown'}${fallbackError ? `; fallback also failed: ${fallbackError}` : ''}). ` +
       `Invite link: ${inviteLink ?? 'unavailable'}`
 
-  const { data: superAdmins } = await admin
+  const { data: superAdmins, error: superAdminQueryError } = await admin
     .from('users')
     .select('id, email, name')
     .eq('role', 'Super-Admin')
     .eq('status', 'active')
 
-  if (superAdmins && superAdmins.length > 0) {
-    await admin.from('notifications').insert(
+  if (superAdminQueryError) {
+    console.error('provision-subscription: failed to load Super-Admins for notification', superAdminQueryError)
+  } else if (superAdmins && superAdmins.length > 0) {
+    const { error: notificationError } = await admin.from('notifications').insert(
       superAdmins.map((s: { id: string }) => ({ user_id: s.id, type: 'new_subscription', message: notifyMessage, read: false }))
     )
+    if (notificationError) console.error('provision-subscription: failed to notify Super-Admins', notificationError)
   }
 
   const responsePayload = {
@@ -279,21 +295,13 @@ Deno.serve(async (req) => {
     })
     await admin.from('sub_accounts').update({ stripe_customer_id: customer.id }).eq('code', code)
 
-    let unitAmount = Math.round((billingCycle === 'annual' ? planCfg.price_annual : planCfg.price_monthly) * 100)
-    const { data: pricing } = await admin
-      .from('plan_currency_pricing')
-      .select('price_monthly, price_annual')
-      .eq('plan_id', plan)
-      .eq('currency_code', currencyCode)
-      .maybeSingle()
-    if (pricing) {
-      unitAmount = Math.round((billingCycle === 'annual' ? pricing.price_annual : pricing.price_monthly) * 100)
-    }
+    const unitAmount = toStripeAmount(selectedPrice, currencyCode)
 
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       customer: customer.id,
       client_reference_id: code,
+      metadata: { sub_account: code, plan, billing_cycle: billingCycle },
       line_items: [{
         price_data: {
           currency: currencyCode.toLowerCase(),
@@ -303,7 +311,10 @@ Deno.serve(async (req) => {
         },
         quantity: 1,
       }],
-      subscription_data: trialDays > 0 ? { trial_period_days: trialDays } : undefined,
+      subscription_data: {
+        ...(trialDays > 0 ? { trial_period_days: trialDays } : {}),
+        metadata: { sub_account: code, plan, billing_cycle: billingCycle },
+      },
       success_url: `${origin}/#/subscribe/thank-you?code=${code}&plan=${plan}&planName=${encodeURIComponent(planCfg.name)}${trialStartsAt ? `&trialStart=${trialStartsAt}` : ''}${trialEndsAt ? `&trialEnd=${trialEndsAt}` : ''}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/#/subscribe?cancelled=true`,
     })

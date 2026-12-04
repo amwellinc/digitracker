@@ -15,33 +15,58 @@ interface PlanConfig {
   sort_order: number
 }
 
+interface PlanPrice {
+  plan_id: string
+  price_monthly: number
+  price_annual: number
+}
+
+type BillingCycle = 'monthly' | 'annual'
+
 const PLAN_ORDER: Record<string, number> = { free: 0, basic: 1, business: 2, professional: 3 }
 
 export function SubscriptionTab() {
   const { user } = useAuth()
   const [sub, setSub] = useState<Subscription | null>(null)
   const [plans, setPlans] = useState<PlanConfig[]>([])
-  const [trial, setTrial] = useState<{ trial_starts_at: string | null; trial_ends_at: string | null } | null>(null)
+  const [usdPrices, setUsdPrices] = useState<PlanPrice[]>([])
+  const [trial, setTrial] = useState<{
+    trial_starts_at: string | null
+    trial_ends_at: string | null
+    stripe_customer_id: string | null
+  } | null>(null)
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly')
   const [loading, setLoading] = useState(true)
   const [checkoutLoading, setCheckoutLoading] = useState<string | null>(null)
   const [portalLoading, setPortalLoading] = useState(false)
-  const [cancelConfirm, setCancelConfirm] = useState(false)
-  const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
 
   useEffect(() => {
     if (!user) return
     void (async () => {
-      const [{ data: subData }, { data: planData }, { data: trialData }] = await Promise.all([
-        supabase.from('subscriptions').select('*').eq('sub_account', user.sub_account).maybeSingle(),
-        supabase.from('plan_configs').select('*').eq('is_active', true).order('sort_order'),
-        supabase.from('sub_accounts').select('trial_starts_at, trial_ends_at').eq('code', user.sub_account).maybeSingle(),
-      ])
-      setSub(subData as Subscription | null)
-      setPlans((planData ?? []) as PlanConfig[])
-      setTrial(trialData as { trial_starts_at: string | null; trial_ends_at: string | null } | null)
-      setLoading(false)
+      try {
+        const [subscription, planResult, trialResult, priceResult] = await Promise.all([
+          supabase.from('subscriptions').select('*').eq('sub_account', user.sub_account).maybeSingle(),
+          supabase.from('plan_configs').select('*').eq('is_active', true).order('sort_order'),
+          supabase.from('sub_accounts').select('trial_starts_at, trial_ends_at, stripe_customer_id').eq('code', user.sub_account).maybeSingle(),
+          supabase.from('plan_currency_pricing').select('plan_id, price_monthly, price_annual').eq('currency_code', 'USD'),
+        ])
+        const loadError = subscription.error ?? planResult.error ?? trialResult.error ?? priceResult.error
+        if (loadError) setError(`Unable to load subscription details: ${loadError.message}`)
+        setSub(subscription.data as Subscription | null)
+        if (subscription.data?.billing_cycle === 'annual') setBillingCycle('annual')
+        setPlans((planResult.data ?? []) as PlanConfig[])
+        setTrial(trialResult.data as {
+          trial_starts_at: string | null
+          trial_ends_at: string | null
+          stripe_customer_id: string | null
+        } | null)
+        setUsdPrices((priceResult.data ?? []) as PlanPrice[])
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load subscription details.')
+      } finally {
+        setLoading(false)
+      }
     })()
   }, [user])
 
@@ -50,16 +75,21 @@ export function SubscriptionTab() {
 
   async function handleUpgrade(plan: PlanConfig) {
     if (!user) return
+    if (currentPlan !== 'free' && trial?.stripe_customer_id) {
+      await handlePortal()
+      return
+    }
     setCheckoutLoading(plan.id)
     setError(null)
     try {
       const { data, error: fnErr } = await supabase.functions.invoke('create-checkout', {
-        body: { plan: plan.id, email: user.email, sub_account: user.sub_account },
+        body: { plan: plan.id, billingCycle },
       })
       if (fnErr) throw new Error(fnErr.message)
-      if (data?.url) window.location.href = data.url as string
-    } catch {
-      setError('Payment portal unavailable right now. Contact support@digi5y.com.')
+      if (!data?.url) throw new Error(data?.error ?? 'Checkout could not be started.')
+      window.location.href = data.url as string
+    } catch (checkoutError) {
+      setError(checkoutError instanceof Error ? checkoutError.message : 'Checkout could not be started.')
     } finally {
       setCheckoutLoading(null)
     }
@@ -74,27 +104,22 @@ export function SubscriptionTab() {
         body: { sub_account: user.sub_account },
       })
       if (fnErr) throw new Error(fnErr.message)
-      if (data?.url) window.location.href = data.url as string
-    } catch {
-      setError('Billing portal unavailable right now. Contact support@digi5y.com.')
+      if (!data?.url) throw new Error(data?.error ?? 'Billing portal could not be opened.')
+      window.location.href = data.url as string
+    } catch (portalError) {
+      setError(portalError instanceof Error ? portalError.message : 'Billing portal could not be opened.')
     } finally {
       setPortalLoading(false)
     }
   }
 
-  async function handleCancel() {
-    if (!user || !sub) return
-    setCancelling(true)
-    setError(null)
-    const { error } = await supabase
-      .from('subscriptions')
-      .update({ status: 'cancelled' })
-      .eq('sub_account', user.sub_account)
-    setCancelling(false)
-    if (error) { setError(error.message); return }
-    setSub(prev => prev ? { ...prev, status: 'cancelled' } : prev)
-    setCancelConfirm(false)
-    setSuccess('Your subscription has been cancelled. Access continues until the end of the current billing period.')
+  async function handleManageBilling() {
+    if (trial?.stripe_customer_id) {
+      await handlePortal()
+      return
+    }
+    const currentPlanConfig = plans.find(plan => plan.id === currentPlan)
+    if (currentPlanConfig && currentPlan !== 'free') await handleUpgrade(currentPlanConfig)
   }
 
   if (loading) {
@@ -156,17 +181,9 @@ export function SubscriptionTab() {
             )}
           </div>
           <div className="flex flex-col gap-2">
-            {currentPlan !== 'free' && sub?.status !== 'cancelled' && (
-              <button onClick={handlePortal} disabled={portalLoading} className="btn-ghost text-sm">
-                {portalLoading ? 'Loading…' : 'Manage Billing →'}
-              </button>
-            )}
-            {sub?.status === 'active' && currentPlan !== 'free' && (
-              <button
-                onClick={() => setCancelConfirm(true)}
-                className="text-sm text-red-500 hover:text-red-700 font-medium text-left"
-              >
-                Cancel subscription
+            {currentPlan !== 'free' && (
+              <button onClick={() => void handleManageBilling()} disabled={portalLoading} className="btn-ghost text-sm">
+                {portalLoading ? 'Loading…' : trial?.stripe_customer_id ? 'Manage Billing →' : 'Set up Billing →'}
               </button>
             )}
           </div>
@@ -190,9 +207,7 @@ export function SubscriptionTab() {
                 <span className="font-medium text-red-600">Account marked cancelled</span>
               </div>
             )}
-            <p className="text-xs text-gray-400 pt-3">
-              Full invoice history will appear here once Stripe integration is enabled.
-            </p>
+            <p className="text-xs text-gray-400 pt-3">Invoices and receipts are available from Manage Billing.</p>
           </div>
         ) : (
           <p className="text-sm text-gray-400">No billing records yet.</p>
@@ -202,18 +217,33 @@ export function SubscriptionTab() {
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-6 text-sm text-red-700">{error}</div>
       )}
-      {success && (
-        <div className="bg-green-50 border border-green-200 rounded-xl p-4 mb-6 text-sm text-green-700">{success}</div>
-      )}
-
       {/* Pricing Cards */}
       <h3 className="text-base font-semibold text-gray-800 mb-4">Plans & Pricing</h3>
+      <div className="flex justify-end mb-4">
+        <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1 text-sm">
+          {(['monthly', 'annual'] as BillingCycle[]).map(cycle => (
+            <button
+              key={cycle}
+              type="button"
+              onClick={() => setBillingCycle(cycle)}
+              className={`px-3 py-2 rounded-md font-medium ${
+                billingCycle === cycle ? 'bg-violet-600 text-white' : 'text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              {cycle === 'monthly' ? 'Monthly' : 'Annual'}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         {plans.map(plan => {
           const isCurrent = plan.id === currentPlan
           const planIdx = PLAN_ORDER[plan.id] ?? 0
           const isDowngrade = planIdx < currentIdx
           const isUpgrade = planIdx > currentIdx
+          const price = usdPrices.find(item => item.plan_id === plan.id)
+          const monthlyPrice = price?.price_monthly ?? plan.price_monthly
+          const annualPrice = price?.price_annual ?? plan.price_annual
 
           return (
             <div
@@ -245,13 +275,18 @@ export function SubscriptionTab() {
                 <h4 className="text-base font-bold text-gray-900">{PLAN_LABELS[plan.id] ?? plan.name}</h4>
                 <div className="flex items-end gap-1 mt-1">
                   <span className="text-2xl font-extrabold text-gray-900">
-                    {plan.price_monthly === 0 ? 'Free' : `$${plan.price_monthly.toFixed(2)}`}
+                    {monthlyPrice === 0
+                      ? 'Free'
+                      : `$${(billingCycle === 'annual' ? annualPrice : monthlyPrice).toFixed(2)}`}
                   </span>
-                  {plan.price_monthly > 0 && <span className="text-gray-500 text-sm mb-0.5">/mo</span>}
+                  {monthlyPrice > 0 && <span className="text-gray-500 text-sm mb-0.5">/{billingCycle === 'annual' ? 'yr' : 'mo'}</span>}
                 </div>
-                {plan.price_annual > 0 && (
+                {annualPrice > 0 && (
                   <p className="text-xs text-gray-500 mt-0.5">
-                    ${plan.price_annual.toFixed(2)}/yr · save {Math.round((1 - plan.price_annual / (plan.price_monthly * 12)) * 100)}%
+                    {billingCycle === 'annual'
+                      ? `$${(annualPrice / 12).toFixed(2)}/mo effective · `
+                      : `Annual $${annualPrice.toFixed(2)} · `}
+                    save {Math.round((1 - annualPrice / (monthlyPrice * 12)) * 100)}%
                   </p>
                 )}
                 <p className="text-xs text-gray-500 mt-1">Up to {plan.max_seats.toLocaleString()} users</p>
@@ -272,14 +307,18 @@ export function SubscriptionTab() {
                 </div>
               ) : plan.id === 'free' ? (
                 isDowngrade ? (
-                  <div className="border border-gray-200 rounded-lg py-2 text-center text-sm text-gray-400">
-                    Downgrade at period end
-                  </div>
+                  <button
+                    onClick={() => void handleManageBilling()}
+                    disabled={portalLoading}
+                    className="w-full border border-gray-300 text-gray-600 hover:bg-gray-50 rounded-lg py-2 text-sm font-semibold disabled:opacity-50"
+                  >
+                    {portalLoading ? 'Opening billing…' : trial?.stripe_customer_id ? 'Change in billing portal →' : 'Set up billing →'}
+                  </button>
                 ) : null
               ) : (
                 <button
-                  onClick={() => handleUpgrade(plan)}
-                  disabled={checkoutLoading === plan.id || isCurrent}
+                  onClick={() => void handleUpgrade(plan)}
+                  disabled={checkoutLoading === plan.id || (currentPlan !== 'free' && trial?.stripe_customer_id && portalLoading) || isCurrent}
                   className={`w-full rounded-lg py-2 text-sm font-semibold transition-colors ${
                     plan.id === 'business'
                       ? 'bg-violet-600 text-white hover:bg-violet-700'
@@ -288,7 +327,13 @@ export function SubscriptionTab() {
                       : 'border border-gray-300 text-gray-600 hover:bg-gray-50'
                   } disabled:opacity-50`}
                 >
-                  {checkoutLoading === plan.id ? 'Redirecting…' : isDowngrade ? 'Downgrade' : 'Upgrade →'}
+                  {checkoutLoading === plan.id || (currentPlan !== 'free' && trial?.stripe_customer_id && portalLoading)
+                    ? 'Opening billing…'
+                    : currentPlan !== 'free' && trial?.stripe_customer_id
+                    ? 'Change in billing portal →'
+                    : isDowngrade
+                    ? 'Downgrade'
+                    : 'Upgrade →'}
                 </button>
               )}
             </div>
@@ -297,31 +342,8 @@ export function SubscriptionTab() {
       </div>
 
       <p className="text-xs text-gray-400 mt-4">
-        Payments processed securely by Stripe. Cancel anytime from Manage Billing.
-        Downgrades take effect at the end of the current billing period.
+        Payments processed securely by Stripe. Change plans, update payment details, or cancel from Manage Billing.
       </p>
-
-      {/* Cancel Confirmation Modal */}
-      {cancelConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6">
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">Cancel Subscription?</h3>
-            <p className="text-sm text-gray-600 mb-5">
-              Your access will continue until the end of the current billing period. After that, the account will revert to the Free plan.
-            </p>
-            <div className="flex gap-3">
-              <button onClick={() => setCancelConfirm(false)} className="flex-1 btn-ghost">Keep Plan</button>
-              <button
-                onClick={handleCancel}
-                disabled={cancelling}
-                className="flex-1 bg-red-500 hover:bg-red-600 text-white rounded-lg py-2 text-sm font-semibold transition-colors disabled:opacity-50"
-              >
-                {cancelling ? 'Cancelling…' : 'Yes, Cancel'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

@@ -7,7 +7,7 @@ import { useSubAccountTimezone } from '@/hooks/useSubAccountTimezone'
 import { useRealtime } from '@/hooks/useRealtime'
 import { Avatar } from '@/components/ui/Avatar'
 import { UserActivityDrawer } from '@/features/time-tracking/UserActivityDrawer'
-import { isIdle } from '@/lib/activity'
+import { getPresenceStatus } from '@/lib/activity'
 import type { User, LeaveRequest, Screenshot } from '@/types'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -155,10 +155,17 @@ export function AdminDashboard() {
     // Map to MemberRow — hoursToday is computed live in render via useLiveClock
     const rows: MemberRow[] = allUsers.map(u => {
       const s = statusMap.get(u.id)
-      const ws: WorkStatus = s?.log_status === 'working'
-                           ? (isIdle(s.last_activity_at) ? 'idle' : 'working')
-                           : s?.log_status === 'lunch'   ? 'lunch'
-                           : 'absent'
+      const presence = getPresenceStatus(
+        s?.log_status,
+        s ? today : null,
+        today,
+        s?.last_seen_at,
+        s?.last_activity_at,
+      )
+      const ws: WorkStatus = presence === 'offline' ? 'absent'
+                           : s?.log_status === 'lunch' ? 'lunch'
+                           : presence === 'idle' ? 'idle'
+                           : 'working'
       return {
         ...u,
         workStatus:     ws,

@@ -41,7 +41,7 @@ export function TeamReportView({ reports, range, timezone }: { reports: UserRepo
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <p className="text-sm font-semibold text-gray-800 mb-3">Hours per Team Member</p>
-          <HoursBarChart data={hoursData} color="#7C3AED" />
+          <HoursBarChart data={hoursData} color="#682bd7" />
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <p className="text-sm font-semibold text-gray-800 mb-3">Attendance Breakdown</p>

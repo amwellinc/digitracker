@@ -4,11 +4,11 @@ import { supabase } from '@/lib/supabase'
 import type { User } from '@/types'
 import { todayInTz } from '@/lib/timezone'
 import { useSubAccountTimezone } from '@/hooks/useSubAccountTimezone'
-import { CURRENCIES, fmtAmount } from './payrollShared'
+import { CURRENCIES, fmtAmount, PAYMENT_MODES } from './payrollShared'
 import { PayrollSettingsPanel } from './PayrollSettingsPanel'
 import { GeneratePayrollPanel } from './GeneratePayrollPanel'
+import { PayrollReportExport } from './PayrollReportExport'
 
-const PAYMENT_MODES = ['Bank Transfer', 'Cash', 'Cheque', 'PayNow', 'FAST', 'NEFT', 'RTGS', 'Wise Transfer', 'Crypto', 'Other']
 type SubTab = 'history' | 'settings' | 'generate'
 
 interface PayrollEntry {
@@ -19,6 +19,7 @@ interface PayrollEntry {
   amount: number
   currency: string
   payment_mode: string
+  payroll_run_id: string | null
   created_at: string
   created_by: string | null
   user?: { name: string; email: string }
@@ -56,9 +57,13 @@ export function PayrollTab() {
   const [form, setForm]         = useState<EntryForm>(emptyForm(user?.id ?? '', timezone))
   const [msg, setMsg]           = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [filterUser, setFilterUser] = useState<string>('all')
+  const [subTab, setSubTab] = useState<SubTab>('history')
 
   const fetchEntries = useCallback(async () => {
-    if (!user) return
+    if (!user) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     const q = supabase
       .from('payroll_entries')
@@ -67,20 +72,37 @@ export function PayrollTab() {
 
     if (!isManager) q.eq('user_id', user.id)
 
-    const { data } = await q
-    setEntries((data as PayrollEntry[]) ?? [])
-    setLoading(false)
+    try {
+      const { data, error } = await q
+      if (error) {
+        setEntries([])
+        setMsg({ type: 'error', text: `Could not load payment history: ${error.message}` })
+      } else {
+        setEntries((data as PayrollEntry[]) ?? [])
+      }
+    } catch (error) {
+      setEntries([])
+      setMsg({
+        type: 'error',
+        text: `Could not load payment history: ${error instanceof Error ? error.message : 'Unexpected error'}`,
+      })
+    } finally {
+      setLoading(false)
+    }
   }, [user, isManager])
 
   useEffect(() => {
-    void fetchEntries()
     if (isManager && user) {
       const scoped = user.role === 'Manager'
         ? supabase.rpc('get_manager_downline')
         : supabase.from('users').select('id, name, email, role, status').eq('sub_account', user.sub_account).order('name')
       void scoped.then(({ data }) => setUsers(((data as User[]) ?? []).filter(u => u.status === 'active')))
     }
-  }, [fetchEntries, isManager, user])
+  }, [isManager, user])
+
+  useEffect(() => {
+    if (subTab === 'history') void fetchEntries()
+  }, [fetchEntries, subTab])
 
   function patch(key: keyof EntryForm, val: string) {
     setForm(f => ({ ...f, [key]: val }))
@@ -138,15 +160,16 @@ export function PayrollTab() {
     return acc
   }, {})
 
-  const [subTab, setSubTab] = useState<SubTab>('history')
-
   return (
     <div className="max-w-3xl">
-      <div className="mb-5">
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+        <div>
         <h2 className="text-base font-semibold text-gray-900">Payroll</h2>
         <p className="text-sm text-gray-500 mt-0.5">
           {isManager ? 'Manage salary structure and generate payroll for your team.' : 'Your payroll and payslips.'}
         </p>
+        </div>
+        {isManager && <PayrollReportExport />}
       </div>
 
       <div className="border-b border-gray-200 mb-5">
@@ -313,13 +336,15 @@ export function PayrollTab() {
                     )}
                     {isManager && (
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => void handleDelete(e.id)}
-                          disabled={deleting === e.id}
-                          className="text-xs text-red-400 hover:text-red-600 disabled:opacity-40"
-                        >
-                          {deleting === e.id ? '…' : 'Delete'}
-                        </button>
+                        {!e.payroll_run_id && (
+                          <button
+                            onClick={() => void handleDelete(e.id)}
+                            disabled={deleting === e.id}
+                            className="text-xs text-red-400 hover:text-red-600 disabled:opacity-40"
+                          >
+                            {deleting === e.id ? '…' : 'Delete'}
+                          </button>
+                        )}
                       </td>
                     )}
                   </tr>

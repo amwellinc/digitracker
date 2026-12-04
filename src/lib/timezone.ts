@@ -5,6 +5,14 @@ export interface TimezoneOption {
 
 export const DEFAULT_TIMEZONE = 'Asia/Singapore'
 
+function dateInTimezone(date: Date, timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(date)
+  } catch {
+    return new Intl.DateTimeFormat('en-CA').format(date)
+  }
+}
+
 // "Europe/Prague" -> "Europe / Prague", "America/Argentina/Buenos_Aires" ->
 // "America / Argentina / Buenos Aires".
 function formatTzLabel(tz: string): string {
@@ -34,13 +42,23 @@ export const TIMEZONE_OPTIONS: TimezoneOption[] = (
  * Falls back to browser local timezone on any error.
  */
 export function todayInTz(tz: string): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date())
-  } catch {
-    const d = new Date()
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
-    return `${y}-${m}-${day}`
+  return dateInTimezone(new Date(), tz)
+}
+
+export function nextMidnightInTz(now: Date, timezone: string): Date {
+  const currentDate = dateInTimezone(now, timezone)
+  let low = now.getTime()
+  let high = low + 36 * 60 * 60 * 1000
+
+  while (dateInTimezone(new Date(high), timezone) === currentDate) {
+    high += 24 * 60 * 60 * 1000
   }
+
+  while (high - low > 1) {
+    const midpoint = low + Math.floor((high - low) / 2)
+    if (dateInTimezone(new Date(midpoint), timezone) === currentDate) low = midpoint
+    else high = midpoint
+  }
+
+  return new Date(high)
 }

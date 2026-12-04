@@ -296,7 +296,7 @@ export function TimeTrackingPage() {
               No work logged for {monthLabel}
             </div>
           ) : (
-            <div className="overflow-y-auto max-h-72">
+            <div className="overflow-auto max-h-72">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 sticky top-0">
                   <tr>

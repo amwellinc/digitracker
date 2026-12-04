@@ -245,7 +245,7 @@ export function KPIStaffView() {
       <div className="border-2 border-pink-400 rounded-xl overflow-hidden shadow-md">
 
         {/* Header */}
-        <div className="flex items-center justify-between bg-pink-600 px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-pink-600 px-5 py-3.5">
           <div className="flex items-center gap-3">
             <span className="text-lg">📋</span>
             <div>
@@ -253,7 +253,7 @@ export function KPIStaffView() {
               <p className="text-pink-200 text-xs">{todayFmt()}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {eodSubmitted && eodSavedAt && (
               <span className="text-xs bg-green-500 text-white font-semibold px-3 py-1 rounded-full">
                 ✓ Saved {new Date(eodSavedAt).toLocaleTimeString('en-SG', { hour: '2-digit', minute: '2-digit', hour12: true })}
@@ -268,16 +268,16 @@ export function KPIStaffView() {
         </div>
 
         {/* Sub-header */}
-        <div className="grid grid-cols-[1fr_180px_36px] bg-sky-50 border-b border-sky-100">
-          <div className="px-5 py-2 text-xs font-semibold text-gray-700">Duties &amp; Task performed</div>
-          <div className="px-3 py-2 text-xs font-semibold text-gray-700">Remarks / Checked</div>
-          <div />
+        <div className="grid grid-cols-[minmax(0,1fr)_36px] sm:grid-cols-[minmax(0,1fr)_180px_36px] bg-sky-50 border-b border-sky-100">
+          <div className="col-span-2 sm:col-span-1 px-5 py-2 text-xs font-semibold text-gray-700">Duties &amp; Task performed</div>
+          <div className="hidden sm:block px-3 py-2 text-xs font-semibold text-gray-700">Remarks / Checked</div>
+          <div className="hidden sm:block" />
         </div>
 
         {/* Rows */}
         <div className="bg-white">
           {eodRows.map((row, i) => (
-            <div key={i} className={`grid grid-cols-[1fr_180px_36px] border-b border-gray-100 ${i % 2 === 1 ? 'bg-gray-50/50' : ''}`}>
+            <div key={i} className={`grid grid-cols-[minmax(0,1fr)_36px] sm:grid-cols-[minmax(0,1fr)_180px_36px] border-b border-gray-100 ${i % 2 === 1 ? 'bg-gray-50/50' : ''}`}>
               <div className="px-4 py-2">
                 <input
                   type="text"
@@ -287,7 +287,7 @@ export function KPIStaffView() {
                   className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-pink-400 bg-white placeholder-gray-300"
                 />
               </div>
-              <div className="px-3 py-2">
+              <div className="col-span-2 px-4 py-0 sm:col-span-1 sm:px-3 sm:py-2">
                 <input
                   type="text"
                   value={row.remarks}
@@ -296,10 +296,10 @@ export function KPIStaffView() {
                   className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-pink-400 bg-white placeholder-gray-300"
                 />
               </div>
-              <div className="flex items-center justify-center py-2">
+              <div className="col-start-2 row-start-1 flex items-center justify-center py-2 sm:col-start-auto sm:row-start-auto">
                 {eodRows.length > 1 && (
-                  <button onClick={() => removeRow(i)} title="Remove row"
-                    className="text-gray-300 hover:text-red-400 text-lg leading-none transition-colors">✕</button>
+                  <button onClick={() => removeRow(i)} title="Remove row" aria-label={`Remove task row ${i + 1}`}
+                    className="p-2 text-gray-300 hover:text-red-400 text-lg leading-none transition-colors" style={{ minHeight: '44px' }}>✕</button>
                 )}
               </div>
             </div>
@@ -313,7 +313,7 @@ export function KPIStaffView() {
             <span className="text-lg leading-none">+</span> Add Row
           </button>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-end gap-3">
             {eodMsg && (
               <span className={`text-sm font-medium ${eodMsg.ok ? 'text-green-600' : 'text-red-500'}`}>
                 {eodMsg.ok ? '✓' : '⚠'} {eodMsg.text}

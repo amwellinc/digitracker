@@ -8,7 +8,6 @@ import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage'
 import { AuthGuard } from '@/features/auth/AuthGuard'
 import { Layout } from './Layout'
 import { AssociateLayout } from './AssociateLayout'
-import { LandingPage } from '@/features/landing/LandingPage'
 import { GHLInstallPage } from '@/features/ghl/GHLInstallPage'
 import { GHLConnectedPage } from '@/features/ghl/GHLConnectedPage'
 import { PrivacyPolicyPage } from '@/features/legal/PrivacyPolicyPage'
@@ -87,16 +86,17 @@ function Spinner() {
   )
 }
 
-// Root route renders the landing page for unauthenticated visitors,
-// and the authenticated app shell (with Outlet for nested routes) for signed-in users.
+// Root route: signed-out visitors go straight to Log In (the public marketing
+// site and its pricing live only at digitracker.digi5y.co; new sign-ups use
+// /#/subscribe). Signed-in users get the app shell (Outlet for nested routes).
 function SmartRoot() {
   const { user, loading, isAssociate } = useAuth()
   if (loading) return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0a0d14]">
+    <div className="min-h-screen flex items-center justify-center bg-ink">
       <div className="w-8 h-8 border-4 border-violet-600 border-t-transparent rounded-full animate-spin" />
     </div>
   )
-  if (!user) return <LandingPage />
+  if (!user) return <Navigate to="/login" replace />
   return <AuthGuard>{isAssociate ? <AssociateLayout /> : <Layout />}</AuthGuard>
 }
 
@@ -142,7 +142,7 @@ export function AppRouter() {
         <Route path="/privacy"         element={<PrivacyPolicyPage />} />
         <Route path="/terms"           element={<TermsOfServicePage />} />
 
-        {/* Root: landing page for guests, app shell for authenticated users */}
+        {/* Root: Log In for guests, app shell for authenticated users */}
         <Route
           path="/"
           element={<SmartRoot />}

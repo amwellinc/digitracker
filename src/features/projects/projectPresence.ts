@@ -1,16 +1,19 @@
-import { isIdle } from '@/lib/activity'
+import { IDLE_THRESHOLD_MS, isIdle } from '@/lib/activity'
 
 export type PresenceStatus = 'online' | 'idle' | 'offline'
 
 // Matches TeamAvatarRow.tsx's existing presence semantics exactly, so
-// Projects' header looks and behaves identically to the Team Status
-// indicator already shipped elsewhere: idle only applies while 'working'
-// (never while on lunch), offline means no active session at all.
+// Idle applies only while working; stale heartbeats are offline even when
+// the database row still has an active status.
 export function presenceFromStatus(
   status: 'working' | 'lunch' | null,
   lastActivityAt: string | null,
+  lastSeenAt: string | null,
+  now = Date.now(),
 ): PresenceStatus {
-  if (!status) return 'offline'
-  if (status === 'working' && isIdle(lastActivityAt)) return 'idle'
+  if (!status || !lastSeenAt) return 'offline'
+  const heartbeatMs = new Date(lastSeenAt).getTime()
+  if (!Number.isFinite(heartbeatMs) || now - heartbeatMs > IDLE_THRESHOLD_MS) return 'offline'
+  if (status === 'working' && isIdle(lastActivityAt, now)) return 'idle'
   return 'online'
 }

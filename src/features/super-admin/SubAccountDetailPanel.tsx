@@ -5,6 +5,7 @@ import type { SubAccount, Subscription, User } from '@/types'
 import type { UserRole } from '@/types'
 import { COUNTRY_OPTIONS, PLAN_LABELS } from '@/lib/constants'
 import { useAuth } from '@/hooks/useAuth'
+import { PLAN_MRR_USD } from '@/lib/planPricing'
 
 interface TimeLog {
   user_id: string
@@ -44,7 +45,7 @@ const ROLE_COLORS: Record<string, string> = {
   Staff:   'bg-gray-100 text-gray-600',
 }
 
-const PLAN_MRR: Record<string, number> = { free: 0, basic: 19.9, business: 39.9, professional: 99.9 }
+const PLAN_MRR = PLAN_MRR_USD
 
 
 type PanelTab = 'overview' | 'users' | 'settings' | 'subscription'

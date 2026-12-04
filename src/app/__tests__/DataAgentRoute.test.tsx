@@ -33,7 +33,10 @@ vi.mock('@/lib/supabase', () => ({
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       in: vi.fn().mockReturnThis(),
-      order: vi.fn().mockResolvedValue({ data: [] }),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [] }),
+      then: (resolve: (value: { data: never[] }) => unknown, reject: (reason: unknown) => unknown) =>
+        Promise.resolve({ data: [] as never[] }).then(resolve, reject),
       single: vi.fn().mockResolvedValue({ data: null }),
       maybeSingle: vi.fn().mockResolvedValue({ data: null }),
     })),

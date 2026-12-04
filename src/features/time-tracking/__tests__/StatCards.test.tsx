@@ -93,6 +93,6 @@ describe('StatCards', () => {
 
   it('shows capture indicator when capturing', () => {
     renderStatCards({ isCapturing: true })
-    expect(screen.getByText(/screen capture active/i)).toBeInTheDocument()
+    expect(screen.getByText(/browser window capture active/i)).toBeInTheDocument()
   })
 })

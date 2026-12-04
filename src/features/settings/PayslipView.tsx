@@ -1,4 +1,5 @@
 import { useAuth } from '@/hooks/useAuth'
+import { useSubAccountBranding } from '@/hooks/useSubAccountBranding'
 import { fmtAmount, type PayrollRun } from './payrollShared'
 
 interface Props {
@@ -10,6 +11,7 @@ interface Row { label: string; desc: string; amount: number }
 
 export function PayslipView({ run, onClose }: Props) {
   const { user } = useAuth()
+  const { companyName } = useSubAccountBranding()
 
   const earnings: Row[] = [
     { label: 'Gross Salary', desc: run.gross_salary_desc, amount: run.gross_salary },
@@ -21,7 +23,7 @@ export function PayslipView({ run, onClose }: Props) {
   const deductions: Row[] = [
     { label: 'CPF', desc: run.cpf_desc, amount: run.cpf_amount },
     { label: 'Insurance', desc: run.insurance_desc, amount: run.insurance_amount },
-    { label: run.other_deduction_desc || 'Other', desc: '', amount: run.other_deduction_amount },
+    { label: 'Other', desc: run.other_deduction_desc, amount: run.other_deduction_amount },
   ].filter(r => r.amount > 0)
 
   const grossTotal = earnings.reduce((s, r) => s + r.amount, 0)
@@ -38,16 +40,30 @@ export function PayslipView({ run, onClose }: Props) {
       <div className="print-area bg-white rounded-2xl shadow-xl w-full max-w-2xl p-8 sm:p-10">
         <div className="flex items-start justify-between border-b border-gray-100 pb-6 mb-6">
           <div>
-            <p className="font-heading text-lg font-extrabold text-gray-900">{run.user?.name ?? user?.sub_account}</p>
+            <p className="font-heading text-lg font-extrabold text-gray-900">{companyName ?? user?.sub_account ?? 'DIGITRACKER'}</p>
+            <p className="mt-3 text-sm font-semibold text-gray-800">{run.user?.name ?? 'Employee'}</p>
             <p className="text-sm text-gray-500">{run.user?.email}</p>
           </div>
           <div className="text-right">
-            <p className="text-xs font-semibold text-violet-600 uppercase tracking-wide">Payslip</p>
+            <p className="text-xs font-semibold text-violet-600 uppercase tracking-wide">
+              {run.payment_status === 'paid' ? 'Paid Payslip' : 'Unpaid Payroll Statement'}
+            </p>
             <p className="text-sm text-gray-500 mt-0.5">
               {new Date(run.payment_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
             </p>
-            <p className="text-xs text-gray-400 mt-0.5">{user?.sub_account}</p>
+            <p className="text-xs text-gray-400 mt-0.5">Record PAY-{run.id.slice(0, 8).toUpperCase()}</p>
+            <p className={`mt-2 text-xs font-semibold ${run.payment_status === 'paid' ? 'text-green-700' : 'text-amber-700'}`}>
+              {run.payment_status === 'paid' ? 'PAYMENT CONFIRMED' : 'PAYMENT PENDING'}
+            </p>
           </div>
+        </div>
+
+        <div className="mb-6 grid grid-cols-1 gap-2 rounded-lg bg-gray-50 px-4 py-3 text-xs sm:grid-cols-2">
+          <p><span className="text-gray-500">Currency:</span> <strong>{run.currency}</strong></p>
+          {run.payment_mode && <p><span className="text-gray-500">Payment method:</span> <strong>{run.payment_mode}</strong></p>}
+          {run.paid_at && <p><span className="text-gray-500">Paid at:</span> <strong>{new Date(run.paid_at).toLocaleString('en-GB')}</strong></p>}
+          {run.paid_by_user?.name && <p><span className="text-gray-500">Recorded by:</span> <strong>{run.paid_by_user.name}</strong></p>}
+          {run.payment_reference && <p><span className="text-gray-500">Payment reference:</span> <strong>{run.payment_reference}</strong></p>}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
@@ -78,7 +94,10 @@ export function PayslipView({ run, onClose }: Props) {
               <div className="space-y-2.5">
                 {deductions.map(r => (
                   <div key={r.label} className="flex items-start justify-between gap-3 text-sm">
-                    <p className="text-gray-800">{r.label}</p>
+                    <div>
+                      <p className="text-gray-800">{r.label}</p>
+                      {r.desc && <p className="text-xs text-gray-400">{r.desc}</p>}
+                    </div>
                     <p className="font-mono text-gray-900 whitespace-nowrap">−{fmtAmount(r.amount, run.currency)}</p>
                   </div>
                 ))}
@@ -104,7 +123,7 @@ export function PayslipView({ run, onClose }: Props) {
       <div className="no-print flex justify-center w-full max-w-2xl mt-4">
         <button onClick={() => window.print()}
           className="bg-white hover:bg-gray-50 text-gray-900 rounded-lg px-5 py-2.5 text-sm font-semibold shadow-lg transition-colors">
-          🖨️ Print / Save as PDF
+          Print / Save as PDF
         </button>
       </div>
     </div>

@@ -34,6 +34,21 @@ const POPULAR_PLAN_ID = 'business'
 type BillingCycle = 'monthly' | 'annual'
 type Step = 'plan' | 'review'
 
+const PLAN_IDS: readonly PlanConfig['id'][] = ['free', 'basic', 'business', 'professional']
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+// The marketing site (digitracker.digi5y.co) hands visitors over as
+// /#/subscribe?email=…&plan=…&cycle=… — accept only well-formed values.
+function readPrefill(params: URLSearchParams) {
+  const email = (params.get('email') ?? '').trim()
+  const plan = params.get('plan') as PlanConfig['id'] | null
+  return {
+    email: EMAIL_PATTERN.test(email) ? email : '',
+    plan: plan && PLAN_IDS.includes(plan) ? plan : POPULAR_PLAN_ID,
+    cycle: (params.get('cycle') === 'annual' ? 'annual' : 'monthly') as BillingCycle,
+  }
+}
+
 interface FormState {
   companyName: string
   adminName: string
@@ -52,12 +67,13 @@ export function SubscribePage() {
   const [trialDays, setTrialDays] = useState(0)
   const [loading, setLoading] = useState(true)
 
+  const [prefill] = useState(() => readPrefill(searchParams))
   const [step, setStep] = useState<Step>('plan')
-  const [cycle, setCycle] = useState<BillingCycle>('monthly')
+  const [cycle, setCycle] = useState<BillingCycle>(prefill.cycle)
   const [currencyCode, setCurrencyCode] = useState('USD')
-  const [selectedPlan, setSelectedPlan] = useState<PlanConfig['id']>('business')
+  const [selectedPlan, setSelectedPlan] = useState<PlanConfig['id']>(prefill.plan)
   const [form, setForm] = useState<FormState>({
-    companyName: '', adminName: '', adminEmail: '', country: '', timezone: DEFAULT_TIMEZONE,
+    companyName: '', adminName: '', adminEmail: prefill.email, country: '', timezone: DEFAULT_TIMEZONE,
   })
 
   const [submitting, setSubmitting] = useState(false)
@@ -145,14 +161,14 @@ export function SubscribePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ background: '#F8FAFF' }}>
+      <div className="min-h-screen flex items-center justify-center" style={{ background: '#fcfaf9' }}>
         <div className="w-8 h-8 border-4 border-violet-700 border-t-transparent rounded-full animate-spin" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen" style={{ background: 'linear-gradient(180deg, #F8FAFF 0%, #FFFFFF 340px)' }}>
+    <div className="min-h-screen" style={{ background: 'linear-gradient(180deg, #fcfaf9 0%, #FFFFFF 340px)' }}>
       {/* ── Top bar ── */}
       <header className="border-b border-slate-200 bg-white/80 backdrop-blur-sm sticky top-0 z-10">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
@@ -160,7 +176,7 @@ export function SubscribePage() {
             <img src="/logo.png" alt="DIGITRACKER" className="w-8 h-8 rounded-lg object-contain" />
             <span
               className="font-heading font-extrabold tracking-tight text-base text-transparent bg-clip-text"
-              style={{ backgroundImage: 'linear-gradient(135deg, #6D28D9 0%, #2563EB 100%)' }}
+              style={{ backgroundImage: 'linear-gradient(135deg, #570861 0%, #682bd7 100%)' }}
             >
               DIGITRACKER
             </span>
@@ -206,6 +222,7 @@ export function SubscribePage() {
                     key={c}
                     type="button"
                     onClick={() => setCycle(c)}
+                    aria-pressed={cycle === c}
                     className={`px-4 py-2 rounded-lg font-semibold transition-colors ${
                       cycle === c ? 'bg-violet-700 text-white' : 'text-slate-500 hover:text-slate-700'
                     }`}
@@ -328,7 +345,7 @@ export function SubscribePage() {
           <div className="max-w-md mx-auto bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
             <h2 className="font-heading font-bold text-slate-900 text-lg">Review your order</h2>
 
-            <div className="rounded-xl bg-[#F8FAFF] border border-slate-200 divide-y divide-slate-200">
+            <div className="rounded-xl bg-[#fcfaf9] border border-slate-200 divide-y divide-slate-200">
               <SummaryRow label="Business" value={form.companyName} />
               <SummaryRow label="Admin" value={form.adminEmail} />
               <SummaryRow label="Plan" value={`${chosenPlan.name} · ${cycle === 'annual' ? 'Annual' : 'Monthly'}`} />

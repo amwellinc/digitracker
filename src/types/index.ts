@@ -50,6 +50,8 @@ export interface TimeLog {
   total_minutes: number
   last_seen_at: string | null
   last_activity_at: string | null
+  lunch_minutes?: number
+  lunch_started_at?: string | null
 }
 
 export interface Screenshot {

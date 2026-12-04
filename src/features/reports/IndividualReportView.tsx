@@ -88,7 +88,7 @@ export function IndividualReportView({
           <div className="bg-white rounded-xl border border-gray-200 p-5">
             <p className="text-sm font-semibold text-gray-800 mb-3">Daily Hours — {range.label}</p>
             {trendData.length > 0 ? (
-              <HoursBarChart data={trendData} color="#7C3AED" />
+              <HoursBarChart data={trendData} color="#682bd7" />
             ) : (
               <p className="text-sm text-gray-400 py-8 text-center">No clocked hours recorded in this range.</p>
             )}

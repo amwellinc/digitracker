@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { PLAN_LABELS } from '@/lib/constants'
+import { PLAN_MRR_USD } from '@/lib/planPricing'
 
 interface DashStats {
   totalAccounts: number
@@ -16,7 +17,7 @@ interface DashStats {
   topAccounts: { code: string; company_name: string; userCount: number; plan: string }[]
 }
 
-const PLAN_MRR: Record<string, number> = { free: 0, basic: 19.9, business: 39.9, professional: 99.9 }
+const PLAN_MRR = PLAN_MRR_USD
 
 const PLAN_COLORS: Record<string, string> = {
   free: 'bg-gray-400',

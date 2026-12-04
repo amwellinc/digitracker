@@ -5,7 +5,7 @@ import { AuthForm } from './AuthForm'
 // (DIGI5Y staff) access only, reached by direct URL.
 export function AdminLoginPage() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0a0d14] p-4">
+    <div className="min-h-screen flex items-center justify-center bg-ink p-4">
       <div className="w-full max-w-sm">
         <div className="flex flex-col items-center mb-6">
           <div className="w-14 h-14 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-2xl mb-4">

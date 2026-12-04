@@ -156,7 +156,12 @@ export function StatCards({
         {isCapturing && (
           <p className="text-xs text-green-500 mt-3 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-green-500 inline-block animate-pulse" aria-hidden="true" />
-            Screen capture active
+            Browser window capture active
+          </p>
+        )}
+        {!isCapturing && (
+          <p className="text-xs text-gray-400 mt-3">
+            Clock in by sharing a browser window, not a tab or your entire screen.
           </p>
         )}
       </div>

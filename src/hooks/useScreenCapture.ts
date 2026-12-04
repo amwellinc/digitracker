@@ -134,23 +134,18 @@ export function useScreenCapture(onForcedClockOut: () => void) {
 
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { displaySurface: 'monitor' } as MediaTrackConstraints,
+        video: { displaySurface: 'window' } as MediaTrackConstraints,
       })
 
-      // `displaySurface: 'monitor'` above is only a hint for which tab the
-      // browser's native picker defaults to — the user can still pick a
-      // specific window or browser tab instead. Enforce the actual choice:
-      // only "Entire Screen" is accepted, so a shared window/tab can't be
-      // used to satisfy the clock-in prompt while real work happens
-      // elsewhere, unmonitored. If the browser doesn't report displaySurface
-      // at all (very old implementations), fail open rather than block a
-      // legitimate clock-in we can't actually verify either way.
+      // The browser picker still determines which window is shared. Reject
+      // tabs, full-screen capture, and unknown surfaces rather than claiming
+      // browser-window recording when its scope cannot be verified.
       const surface = stream.getVideoTracks()[0]?.getSettings?.().displaySurface
-      if (surface && surface !== 'monitor') {
+      if (surface !== 'window') {
         stream.getTracks().forEach(t => t.stop())
         setState({
           isCapturing: false,
-          error: 'Please share your Entire Screen, not a specific window or tab. Click "Clock In" again and choose "Entire Screen" in the sharing dialog.',
+          error: 'Please share the browser window, not a tab or your entire screen. Click "Clock In" again and choose the browser window in the sharing dialog.',
         })
         return false
       }
@@ -212,11 +207,11 @@ export function useScreenCapture(onForcedClockOut: () => void) {
       const errName = (err as Error)?.name
       let msg: string
       if (errName === 'NotAllowedError') {
-        msg = 'Screen sharing access was denied. Click "Clock In" again, then select a screen or window in the dialog that appears.'
+        msg = 'Screen sharing access was denied. Click "Clock In" again, then select the browser window in the dialog that appears.'
       } else if (errName === 'NotSupportedError') {
         msg = 'Screen sharing is not supported on this browser. Please use Chrome, Edge, or Firefox on a desktop computer.'
       } else {
-        msg = 'Screen sharing was cancelled. Click "Clock In" again and choose a screen to share when prompted.'
+        msg = 'Screen sharing was cancelled. Click "Clock In" again and choose the browser window to share when prompted.'
       }
       setState({ isCapturing: false, error: msg })
       return false

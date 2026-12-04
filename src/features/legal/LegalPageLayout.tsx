@@ -8,14 +8,14 @@ interface Props {
 
 export function LegalPageLayout({ title, lastUpdated, children }: Props) {
   return (
-    <div className="min-h-screen" style={{ background: 'linear-gradient(180deg, #F8FAFF 0%, #FFFFFF 340px)' }}>
+    <div className="min-h-screen" style={{ background: 'linear-gradient(180deg, #fcfaf9 0%, #FFFFFF 340px)' }}>
       <header className="border-b border-slate-200 bg-white/80 backdrop-blur-sm sticky top-0 z-10">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <a href="https://www.digitracker.co" className="flex items-center gap-2.5">
             <img src="/logo.png" alt="DIGITRACKER" className="w-8 h-8 rounded-lg object-contain" />
             <span
               className="font-heading font-extrabold tracking-tight text-base text-transparent bg-clip-text"
-              style={{ backgroundImage: 'linear-gradient(135deg, #6D28D9 0%, #2563EB 100%)' }}
+              style={{ backgroundImage: 'linear-gradient(135deg, #570861 0%, #682bd7 100%)' }}
             >
               DIGITRACKER
             </span>

@@ -7,17 +7,13 @@
 // IS the authentication boundary for this function.
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { fromStripeAmount } from '../_shared/stripeAmount.ts'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json' },
   })
-}
-
-// Stripe amounts are in the currency's smallest unit (cents for USD).
-function toMajorUnits(amount: number | null | undefined): number | null {
-  return typeof amount === 'number' ? amount / 100 : null
 }
 
 Deno.serve(async (req) => {
@@ -60,6 +56,7 @@ Deno.serve(async (req) => {
     .select('id')
     .eq('stripe_event_id', event.id)
     .maybeSingle()
+  if (alreadySeen.error) return json({ error: alreadySeen.error.message }, 500)
   if (alreadySeen.data) return json({ received: true, duplicate: true })
 
   async function resolveSubAccount(stripeCustomerId: string | null): Promise<string | null> {
@@ -72,6 +69,70 @@ Deno.serve(async (req) => {
     return data?.code ?? null
   }
 
+  async function syncSubscription(subscription: Stripe.Subscription, subAccountCode: string): Promise<string | null> {
+    const [{ data: account, error: accountError }, { data: current, error: currentError }] = await Promise.all([
+      admin.from('sub_accounts')
+        .select('code, company_name, plan, seats, status')
+        .eq('code', subAccountCode).maybeSingle(),
+      admin.from('subscriptions')
+        .select('plan, seats, status, billing_cycle')
+        .eq('sub_account', subAccountCode).maybeSingle(),
+    ])
+    if (accountError) return accountError.message
+    if (currentError) return currentError.message
+    if (!account) return `No sub-account found for Stripe subscription ${subscription.id}.`
+
+    const metadataPlan = subscription.metadata.plan
+    const plan = ['free', 'basic', 'business', 'professional'].includes(metadataPlan)
+      ? metadataPlan
+      : current?.plan ?? account.plan
+    const metadataCycle = subscription.metadata.billing_cycle
+    const billingCycle = metadataCycle === 'annual' || metadataCycle === 'monthly'
+      ? metadataCycle
+      : current?.billing_cycle ?? 'monthly'
+    const { data: planConfig, error: planConfigError } = await admin
+      .from('plan_configs')
+      .select('max_seats')
+      .eq('id', plan)
+      .maybeSingle()
+    if (planConfigError) return planConfigError.message
+
+    const status = subscription.status === 'trialing'
+      ? 'trialing'
+      : subscription.status === 'active'
+      ? 'active'
+      : subscription.status === 'canceled'
+      ? 'cancelled'
+      : current?.status ?? 'active'
+    const stripeCustomerId = typeof subscription.customer === 'string'
+      ? subscription.customer
+      : subscription.customer.id
+    const billingDate = subscription.current_period_end
+      ? new Date(subscription.current_period_end * 1000).toISOString()
+      : null
+    const seats = planConfig?.max_seats ?? current?.seats ?? account.seats
+
+    const { error: accountUpdateError } = await admin.from('sub_accounts')
+      .update({
+        stripe_customer_id: stripeCustomerId,
+        status: status === 'cancelled' ? 'cancelled' : 'active',
+        ...(metadataPlan ? { plan, seats } : {}),
+      })
+      .eq('code', subAccountCode)
+    if (accountUpdateError) return accountUpdateError.message
+
+    const { error: subscriptionUpdateError } = await admin.from('subscriptions').upsert({
+      sub_account: subAccountCode,
+      plan,
+      seats,
+      status,
+      billing_cycle: billingCycle,
+      billing_date: billingDate,
+      company_name: account.company_name,
+    }, { onConflict: 'sub_account' })
+    return subscriptionUpdateError?.message ?? null
+  }
+
   async function recordTransaction(row: {
     sub_account: string | null
     stripe_customer_id: string | null
@@ -82,7 +143,7 @@ Deno.serve(async (req) => {
     plan?: string | null
     billing_cycle?: string | null
     failure_reason?: string | null
-  }) {
+  }): Promise<string | null> {
     const { error } = await admin.from('payment_transactions').insert({
       stripe_event_id: event.id,
       event_type: event.type,
@@ -93,9 +154,7 @@ Deno.serve(async (req) => {
     // both pass the earlier "already seen?" check — the unique constraint on
     // stripe_event_id is the real guarantee; losing this race is expected and
     // means the event is already recorded, not a real failure.
-    if (error && error.code !== '23505') {
-      console.error('stripe-webhook: failed to record transaction', error)
-    }
+    return error && error.code !== '23505' ? error.message : null
   }
 
   switch (event.type) {
@@ -103,19 +162,32 @@ Deno.serve(async (req) => {
       const session = event.data.object as Stripe.Checkout.Session
       const subAccount = session.client_reference_id ?? null
       const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id ?? null
+      const subscriptionId = typeof session.subscription === 'string'
+        ? session.subscription
+        : session.subscription?.id ?? null
 
       if (subAccount && customerId) {
-        await admin.from('sub_accounts').update({ stripe_customer_id: customerId, status: 'active' }).eq('code', subAccount)
+        if (subscriptionId) {
+          const stripeSubscription = await stripe.subscriptions.retrieve(subscriptionId)
+          const syncError = await syncSubscription(stripeSubscription, subAccount)
+          if (syncError) return json({ error: syncError }, 500)
+        } else {
+          const { error: accountUpdateError } = await admin.from('sub_accounts')
+            .update({ stripe_customer_id: customerId, status: 'active' })
+            .eq('code', subAccount)
+          if (accountUpdateError) return json({ error: accountUpdateError.message }, 500)
+        }
       }
 
-      await recordTransaction({
+      const transactionError = await recordTransaction({
         sub_account: subAccount,
         stripe_customer_id: customerId,
         stripe_invoice_id: null,
         status: 'succeeded',
-        amount: toMajorUnits(session.amount_total),
+        amount: fromStripeAmount(session.amount_total, session.currency),
         currency: session.currency,
       })
+      if (transactionError) return json({ error: transactionError }, 500)
       break
     }
 
@@ -124,14 +196,15 @@ Deno.serve(async (req) => {
       const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id ?? null
       const subAccount = await resolveSubAccount(customerId)
 
-      await recordTransaction({
+      const transactionError = await recordTransaction({
         sub_account: subAccount,
         stripe_customer_id: customerId,
         stripe_invoice_id: invoice.id,
         status: 'succeeded',
-        amount: toMajorUnits(invoice.amount_paid),
+        amount: fromStripeAmount(invoice.amount_paid, invoice.currency),
         currency: invoice.currency,
       })
+      if (transactionError) return json({ error: transactionError }, 500)
       break
     }
 
@@ -140,24 +213,30 @@ Deno.serve(async (req) => {
       const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id ?? null
       const subAccount = await resolveSubAccount(customerId)
 
-      await recordTransaction({
+      const transactionError = await recordTransaction({
         sub_account: subAccount,
         stripe_customer_id: customerId,
         stripe_invoice_id: invoice.id,
         status: 'failed',
-        amount: toMajorUnits(invoice.amount_due),
+        amount: fromStripeAmount(invoice.amount_due, invoice.currency),
         currency: invoice.currency,
         failure_reason: invoice.last_finalization_error?.message ?? 'Payment failed',
       })
+      if (transactionError) return json({ error: transactionError }, 500)
       break
     }
 
     case 'customer.subscription.updated': {
       const sub = event.data.object as Stripe.Subscription
       const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id ?? null
-      const subAccount = await resolveSubAccount(customerId)
+      const subAccount = sub.metadata.sub_account ?? await resolveSubAccount(customerId)
 
-      await recordTransaction({
+      if (subAccount) {
+        const syncError = await syncSubscription(sub, subAccount)
+        if (syncError) return json({ error: syncError }, 500)
+      }
+
+      const transactionError = await recordTransaction({
         sub_account: subAccount,
         stripe_customer_id: customerId,
         stripe_invoice_id: null,
@@ -165,6 +244,7 @@ Deno.serve(async (req) => {
         amount: null,
         currency: null,
       })
+      if (transactionError) return json({ error: transactionError }, 500)
       break
     }
 
@@ -174,11 +254,11 @@ Deno.serve(async (req) => {
       const subAccount = await resolveSubAccount(customerId)
 
       if (subAccount) {
-        await admin.from('sub_accounts').update({ status: 'cancelled' }).eq('code', subAccount)
-        await admin.from('subscriptions').update({ status: 'cancelled' }).eq('sub_account', subAccount)
+        const syncError = await syncSubscription(sub, subAccount)
+        if (syncError) return json({ error: syncError }, 500)
       }
 
-      await recordTransaction({
+      const transactionError = await recordTransaction({
         sub_account: subAccount,
         stripe_customer_id: customerId,
         stripe_invoice_id: null,
@@ -186,13 +266,14 @@ Deno.serve(async (req) => {
         amount: null,
         currency: null,
       })
+      if (transactionError) return json({ error: transactionError }, 500)
       break
     }
 
     default:
       // Record anything else too, so nothing Stripe sends is silently dropped —
       // just without special handling beyond the audit trail.
-      await recordTransaction({
+      const transactionError = await recordTransaction({
         sub_account: null,
         stripe_customer_id: null,
         stripe_invoice_id: null,
@@ -200,6 +281,7 @@ Deno.serve(async (req) => {
         amount: null,
         currency: null,
       })
+      if (transactionError) return json({ error: transactionError }, 500)
   }
 
   return json({ received: true })

@@ -14,7 +14,7 @@ export function ThankYouPage() {
   const trialEnd = searchParams.get('trialEnd')
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-12" style={{ background: '#F8FAFF' }}>
+    <div className="min-h-screen flex items-center justify-center px-4 py-12" style={{ background: '#fcfaf9' }}>
       <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center">
         <div className="w-16 h-16 rounded-full bg-violet-50 text-3xl flex items-center justify-center mx-auto mb-5">
           🎉

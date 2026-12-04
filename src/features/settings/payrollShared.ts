@@ -1,4 +1,5 @@
 export const CURRENCIES = ['SGD', 'MYR', 'PHP', 'USD', 'GBP', 'AUD', 'INR', 'AED', 'IDR', 'THB', 'VND', 'CNY', 'JPY']
+export const PAYMENT_MODES = ['Bank Transfer', 'Cash', 'Cheque', 'PayNow', 'FAST', 'NEFT', 'RTGS', 'Wise Transfer', 'Crypto', 'Other']
 
 export function fmtAmount(amount: number, currency: string) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amount)
@@ -70,10 +71,28 @@ export interface PayrollRun {
 
   net_pay: number
 
+  payment_status: 'unpaid' | 'paid'
+  paid_at: string | null
+  paid_by: string | null
+  payment_mode: string | null
+  payment_reference: string | null
+  payslip_sent_at: string | null
   created_by: string | null
   created_at: string
   updated_at: string
   user?: { name: string; email: string }
+  paid_by_user?: { name: string }
+}
+
+export type PayrollCsvCell = string | number | null | undefined
+
+export function toPayrollCsv(headers: string[], rows: PayrollCsvCell[][]): string {
+  const cell = (value: PayrollCsvCell) => {
+    const raw = String(value ?? '')
+    const safe = typeof value === 'string' && /^[\s]*[=+\-@]/.test(raw) ? `'${raw}` : raw
+    return `"${safe.replace(/"/g, '""')}"`
+  }
+  return `\uFEFF${[headers.map(cell).join(','), ...rows.map(row => row.map(cell).join(','))].join('\n')}`
 }
 
 export function computeNetPay(v: {

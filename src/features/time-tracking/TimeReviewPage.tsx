@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useSubAccountTimezone } from '@/hooks/useSubAccountTimezone'
 import type { TimeLog } from '@/types'
+import { getPresenceStatus } from '@/lib/activity'
+import { todayInTz } from '@/lib/timezone'
 
-const STALE_HEARTBEAT_MS = 20 * 60 * 1000
 const LONG_SHIFT_MS = 12 * 60 * 60 * 1000
 
 interface CorrectionRow {
@@ -18,7 +19,7 @@ interface CorrectionRow {
   time_log: { date: string; clock_in: string; clock_out: string | null } | null
 }
 
-interface ActiveSession extends Pick<TimeLog, 'id' | 'user_id' | 'date' | 'clock_in' | 'clock_out' | 'status' | 'last_seen_at'> {
+interface ActiveSession extends Pick<TimeLog, 'id' | 'user_id' | 'date' | 'clock_in' | 'clock_out' | 'status' | 'last_seen_at' | 'last_activity_at'> {
   user: { name: string } | null
 }
 
@@ -48,13 +49,19 @@ function formatTimestamp(timestamp: string | null, timezone: string) {
   })
 }
 
-function sessionException(session: ActiveSession, now: number) {
+function sessionException(session: ActiveSession, now: number, businessDate: string) {
+  if (session.date !== businessDate) return 'Previous business day; awaiting reset'
+  if (getPresenceStatus(
+    session.status,
+    session.date,
+    businessDate,
+    session.last_seen_at,
+    session.last_activity_at,
+    now,
+  ) === 'offline') return 'No heartbeat for 20+ minutes'
+
   const clockInMs = new Date(session.clock_in).getTime()
-  const heartbeatAgeMs = session.last_seen_at
-    ? now - new Date(session.last_seen_at).getTime()
-    : now - clockInMs
   if (now - clockInMs > LONG_SHIFT_MS) return 'Open for over 12 hours'
-  if (heartbeatAgeMs > STALE_HEARTBEAT_MS) return 'No heartbeat for 20+ minutes'
   return null
 }
 
@@ -68,8 +75,8 @@ export function TimeReviewPage() {
   const [reviewNote, setReviewNote] = useState<Record<string, string>>({})
   const [reviewing, setReviewing] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true)
     setError(null)
     const [requestResult, sessionResult] = await Promise.all([
       supabase
@@ -79,7 +86,7 @@ export function TimeReviewPage() {
         .order('created_at', { ascending: true }),
       supabase
         .from('time_logs')
-        .select('id, user_id, date, clock_in, clock_out, status, last_seen_at, user:users!time_logs_user_id_fkey(name)')
+        .select('id, user_id, date, clock_in, clock_out, status, last_seen_at, last_activity_at, user:users!time_logs_user_id_fkey(name)')
         .in('status', ['working', 'lunch'])
         .order('clock_in', { ascending: true }),
     ])
@@ -94,6 +101,14 @@ export function TimeReviewPage() {
   }, [])
 
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    const nowTimer = setInterval(() => setNow(Date.now()), 30_000)
+    const refreshTimer = setInterval(() => { void load(false) }, 60_000)
+    return () => {
+      clearInterval(nowTimer)
+      clearInterval(refreshTimer)
+    }
+  }, [load])
 
   async function reviewRequest(id: string, decision: 'approved' | 'rejected') {
     setReviewing(id)
@@ -116,7 +131,8 @@ export function TimeReviewPage() {
     await load()
   }
 
-  const exceptions = sessions.filter(session => sessionException(session, now))
+  const businessDate = todayInTz(timezone)
+  const exceptions = sessions.filter(session => sessionException(session, now, businessDate))
 
   return (
     <div className="space-y-6">
@@ -235,11 +251,26 @@ export function TimeReviewPage() {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {sessions.map(session => {
-                  const exception = sessionException(session, now)
+                  const exception = sessionException(session, now, businessDate)
+                  const presence = getPresenceStatus(
+                    session.status,
+                    session.date,
+                    businessDate,
+                    session.last_seen_at,
+                    session.last_activity_at,
+                    now,
+                  )
+                  const presenceLabel = presence === 'offline'
+                    ? 'Offline'
+                    : presence === 'idle'
+                      ? 'Idle'
+                      : session.status === 'lunch'
+                        ? 'On lunch'
+                        : 'Online'
                   return (
                     <tr key={session.id}>
                       <td className="px-5 py-3 font-medium text-gray-900">{session.user?.name ?? 'Employee'}</td>
-                      <td className="px-5 py-3 capitalize text-gray-600">{session.status === 'lunch' ? 'On lunch' : 'Working'}</td>
+                      <td className="px-5 py-3 text-gray-600">{presenceLabel}</td>
                       <td className="px-5 py-3 text-gray-600">{formatTimestamp(session.clock_in, timezone)}</td>
                       <td className="px-5 py-3 text-gray-600">{formatTimestamp(session.last_seen_at, timezone)}</td>
                       <td className="px-5 py-3">

@@ -7,9 +7,8 @@ import type { User } from '@/types'
 import { UserActivityDrawer } from './UserActivityDrawer'
 import { todayInTz } from '@/lib/timezone'
 import { useSubAccountTimezone } from '@/hooks/useSubAccountTimezone'
-import { isIdle } from '@/lib/activity'
+import { getPresenceStatus, type PresenceStatus } from '@/lib/activity'
 
-type PresenceStatus = 'online' | 'idle' | 'offline'
 type Member = User & { isOnline: boolean; presence: PresenceStatus }
 
 export function TeamAvatarRow() {
@@ -27,19 +26,28 @@ export function TeamAvatarRow() {
 
     const { data: active } = await supabase
       .from('time_logs')
-      .select('user_id, status, last_activity_at')
+      .select('user_id, status, last_seen_at, last_activity_at')
       .eq('date', today)
       .in('status', ['working', 'lunch'])
 
-    type ActiveRow = { user_id: string; status: string; last_activity_at: string | null }
+    type ActiveRow = {
+      user_id: string
+      status: string
+      last_seen_at: string | null
+      last_activity_at: string | null
+    }
     const activeMap = new Map((active ?? []).map((r: ActiveRow) => [r.user_id, r]))
 
     setMembers((users ?? []).map((u: User) => {
       const row = activeMap.get(u.id)
-      const presence: PresenceStatus = !row ? 'offline'
-        : row.status === 'working' && isIdle(row.last_activity_at) ? 'idle'
-        : 'online'
-      return { ...u, isOnline: !!row, presence }
+      const presence = getPresenceStatus(
+        row?.status,
+        row ? today : null,
+        today,
+        row?.last_seen_at,
+        row?.last_activity_at,
+      )
+      return { ...u, isOnline: presence !== 'offline', presence }
     }))
   }, [user, timezone])
 

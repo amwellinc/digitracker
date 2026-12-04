@@ -83,3 +83,46 @@ describe('SubscribePage — country and timezone at signup', () => {
     }))
   })
 })
+
+describe('SubscribePage — prefill from the marketing-site CTA', () => {
+  beforeEach(async () => {
+    const { supabase } = await import('@/lib/supabase')
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
+      const data = table === 'plan_configs' ? [freePlan] : table === 'currencies' ? [usd] : []
+      const qb = { select: () => qb, eq: () => qb, order: () => Promise.resolve({ data }) }
+      return qb as unknown as ReturnType<typeof supabase.from>
+    })
+  })
+
+  it('prefills the work email passed as ?email= from the marketing site', async () => {
+    render(<MemoryRouter initialEntries={['/subscribe?email=owner%40acme.com']}><SubscribePage /></MemoryRouter>)
+
+    await screen.findByText('Up to 3 users')
+    expect(screen.getByPlaceholderText('you@company.com')).toHaveValue('owner@acme.com')
+  })
+
+  it('ignores an ?email= value that is not a valid email address', async () => {
+    render(<MemoryRouter initialEntries={['/subscribe?email=not-an-email']}><SubscribePage /></MemoryRouter>)
+
+    await screen.findByText('Up to 3 users')
+    expect(screen.getByPlaceholderText('you@company.com')).toHaveValue('')
+  })
+
+  it('defaults to monthly billing and only switches to annual on ?cycle=annual', async () => {
+    const { unmount } = render(<MemoryRouter initialEntries={['/subscribe?cycle=bogus']}><SubscribePage /></MemoryRouter>)
+    await screen.findByText('Up to 3 users')
+    expect(screen.getByRole('button', { name: 'Monthly' })).toHaveAttribute('aria-pressed', 'true')
+    unmount()
+
+    render(<MemoryRouter initialEntries={['/subscribe?cycle=annual']}><SubscribePage /></MemoryRouter>)
+    await screen.findByText('Up to 3 users')
+    expect(screen.getByRole('button', { name: /Annual/ })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('preselects the plan passed as ?plan=', async () => {
+    render(<MemoryRouter initialEntries={['/subscribe?plan=free']}><SubscribePage /></MemoryRouter>)
+
+    await screen.findByText('Up to 3 users')
+    expect(screen.getByRole('button', { name: /Free/ })).toHaveTextContent('✓ Selected')
+  })
+})

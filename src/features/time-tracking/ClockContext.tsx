@@ -4,8 +4,9 @@ import { useAuth } from '@/hooks/useAuth'
 import { useScreenCapture } from '@/hooks/useScreenCapture'
 import { useSubAccountTimezone } from '@/hooks/useSubAccountTimezone'
 import type { TimeLog } from '@/types'
-import { todayInTz } from '@/lib/timezone'
+import { nextMidnightInTz, todayInTz } from '@/lib/timezone'
 import { IDLE_THRESHOLD_MS } from '@/lib/activity'
+import { workedMinutes } from './timeLogUtils'
 
 const SUPABASE_URL     = import.meta.env.VITE_SUPABASE_URL as string
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string
@@ -76,15 +77,51 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
   const handleForcedClockOut = useCallback(async () => {
     const log = activeLogRef.current
     if (!log) return
-    const now     = new Date().toISOString()
-    const elapsed = Math.round((Date.now() - new Date(log.clock_in).getTime()) / 60000)
-    await supabase.from('time_logs')
-      .update({ clock_out: now, status: 'clocked_out', total_minutes: elapsed })
-      .eq('id', log.id)
-    setDayMinutes(p => p + elapsed)
+    let currentLog = log
+    const today = todayInTz(timezone)
+    if (log.date !== today) {
+      const { data: current, error: loadError } = await supabase
+        .from('time_logs')
+        .select('*')
+        .eq('user_id', log.user_id)
+        .eq('date', today)
+        .in('status', ['working', 'lunch'])
+        .maybeSingle()
+      if (loadError) {
+        setClockError(`Could not refresh today's time session: ${loadError.message}`)
+        return
+      }
+      if (!current) {
+        setActiveLog(null)
+        setLunchStart(null)
+        return
+      }
+      currentLog = current as TimeLog
+    }
+
+    const now = new Date()
+    const lunchStartedAt = currentLog.status === 'lunch'
+      ? currentLog.lunch_started_at ?? lunchStartRef.current
+      : null
+    const total = workedMinutes(currentLog.clock_in, now, lunchStartedAt, currentLog.lunch_minutes)
+    const { data, error } = await supabase.from('time_logs')
+      .update({ clock_out: now.toISOString(), status: 'clocked_out', total_minutes: total })
+      .eq('id', currentLog.id)
+      .in('status', ['working', 'lunch'])
+      .select('id')
+      .maybeSingle()
+    if (error) {
+      setClockError(`Could not close the time session: ${error.message}`)
+      return
+    }
+    if (!data) {
+      setClockError('The time session has already ended. Refresh the page to see the latest status.')
+      return
+    }
+    setDayMinutes(p => currentLog.date === log.date ? p + total : total)
     setActiveLog(null)
     setLunchStart(null)
-  }, [])
+  }, [timezone])
 
   const {
     isCapturing,
@@ -124,7 +161,7 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
       const completed = logs.filter(l => l.status === 'clocked_out')
       setDayMinutes(completed.reduce((s, l) => s + (l.total_minutes ?? 0), 0))
 
-      const active = logs.find(l => l.status !== 'clocked_out')
+      const active = logs.find(l => l.status === 'working' || l.status === 'lunch')
 
       if (!active) {
         // On a page reload the pagehide keepalive may have clocked out a session
@@ -139,14 +176,23 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
           if (justClkedOut) {
             const { data: restored } = await supabase
               .from('time_logs')
-              .update({ status: 'working', clock_out: null, total_minutes: null })
+              .update({
+                status: justClkedOut.lunch_started_at ? 'lunch' : 'working',
+                clock_out: null,
+                total_minutes: null,
+              })
               .eq('id', justClkedOut.id)
               .select()
               .single()
             if (restored) {
               // Subtract the (now-invalid) total_minutes that was tallied above
               setDayMinutes(prev => Math.max(0, prev - (justClkedOut.total_minutes ?? 0)))
-              setActiveLog(restored as TimeLog)
+              const restoredLog = restored as TimeLog
+              lastActivityRef.current = new Date(restoredLog.last_activity_at ?? restoredLog.clock_in).getTime()
+              setActiveLog(restoredLog)
+              setLunchStart(restoredLog.status === 'lunch'
+                ? new Date(restoredLog.lunch_started_at ?? restoredLog.last_seen_at ?? restoredLog.clock_in)
+                : null)
             }
           }
         }
@@ -159,9 +205,9 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
         if (gapMs > STALE_MS) {
           // Clock out at the time of last heartbeat
           const clockOut = active.last_seen_at
-          const total    = Math.round(
-            (new Date(clockOut).getTime() - new Date(active.clock_in).getTime()) / 60000
-          )
+          const lunchStart = active.lunch_started_at
+            ?? (active.status === 'lunch' ? active.last_seen_at : null)
+          const total = workedMinutes(active.clock_in, clockOut, lunchStart, active.lunch_minutes)
           await supabase.from('time_logs')
             .update({ clock_out: clockOut, status: 'clocked_out', total_minutes: total })
             .eq('id', active.id)
@@ -172,7 +218,11 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
 
       // Session looks live — restore it (screen-capture is NOT restarted;
       // user must click Clock In again, which re-requests screen share permission)
+      lastActivityRef.current = new Date(active.last_activity_at ?? active.clock_in).getTime()
       setActiveLog(active)
+      setLunchStart(active.status === 'lunch'
+        ? new Date(active.lunch_started_at ?? active.last_seen_at ?? active.clock_in)
+        : null)
     }
 
     void init()
@@ -201,7 +251,32 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
       const fresh = data as TimeLog
 
       if (fresh.status === 'clocked_out') {
+        const today = todayInTz(timezone)
+        if (today !== fresh.date) {
+          const { data: current, error } = await supabase
+            .from('time_logs')
+            .select('*')
+            .eq('user_id', user.id)
+            .eq('date', today)
+            .in('status', ['working', 'lunch'])
+            .maybeSingle()
+          if (error) {
+            setClockError(`Could not restore today's time session: ${error.message}`)
+            return
+          }
+          if (current) {
+            const currentLog = current as TimeLog
+            lastActivityRef.current = new Date(currentLog.last_activity_at ?? currentLog.clock_in).getTime()
+            setDayMinutes(0)
+            setActiveLog(currentLog)
+            setLunchStart(currentLog.status === 'lunch'
+              ? new Date(currentLog.lunch_started_at ?? currentLog.last_seen_at ?? currentLog.clock_in)
+              : null)
+            return
+          }
+        }
         setDayMinutes(p => p + (fresh.total_minutes ?? 0))
+        stopCapture()
         setActiveLog(null)
         setLunchStart(null)
         return
@@ -211,13 +286,18 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
         const gapMs = Date.now() - new Date(fresh.last_seen_at).getTime()
         if (gapMs > STALE_MS) {
           const clockOut = fresh.last_seen_at
-          const total    = Math.round(
-            (new Date(clockOut).getTime() - new Date(fresh.clock_in).getTime()) / 60000,
-          )
-          await supabase.from('time_logs')
+          const lunchStart = fresh.lunch_started_at
+            ?? (fresh.status === 'lunch' ? fresh.last_seen_at : null)
+          const total = workedMinutes(fresh.clock_in, clockOut, lunchStart, fresh.lunch_minutes)
+          const { error } = await supabase.from('time_logs')
             .update({ clock_out: clockOut, status: 'clocked_out', total_minutes: total })
             .eq('id', fresh.id)
+          if (error) {
+            setClockError(`Could not close the stale time session: ${error.message}`)
+            return
+          }
           setDayMinutes(p => p + total)
+          stopCapture()
           setActiveLog(null)
           setLunchStart(null)
           return
@@ -228,28 +308,106 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
 
     document.addEventListener('visibilitychange', handleVisible)
     return () => document.removeEventListener('visibilitychange', handleVisible)
-  }, [user])
+  }, [user, timezone, stopCapture])
 
   // ── Heartbeat: stamp last_seen_at every 2 min while clocked in ─────────
   useEffect(() => {
     if (!activeLog || activeLog.status === 'clocked_out') return
 
     const beat = async () => {
-      const { error } = await supabase.from('time_logs')
+      const { data, error } = await supabase.from('time_logs')
         .update({
           last_seen_at: new Date().toISOString(),
           last_activity_at: new Date(lastActivityRef.current).toISOString(),
         })
         .eq('id', activeLog.id)
+        .in('status', ['working', 'lunch'])
+        .select('id')
+        .maybeSingle()
       // On failure the most common cause is an expired auth token.
       // Refresh the session so the next beat succeeds.
       if (error) { await supabase.auth.refreshSession(); return }
+      if (data) return
+
+      const today = todayInTz(timezone)
+      const { data: current, error: loadError } = await supabase
+        .from('time_logs')
+        .select('*')
+        .eq('user_id', user?.id ?? activeLog.user_id)
+        .eq('date', today)
+        .in('status', ['working', 'lunch'])
+        .maybeSingle()
+      if (loadError) {
+        setClockError(`Could not refresh today's time session: ${loadError.message}`)
+        return
+      }
+      if (current) {
+        const currentLog = current as TimeLog
+        lastActivityRef.current = new Date(currentLog.last_activity_at ?? currentLog.clock_in).getTime()
+        setDayMinutes(0)
+        setActiveLog(currentLog)
+        setLunchStart(currentLog.status === 'lunch'
+          ? new Date(currentLog.lunch_started_at ?? currentLog.last_seen_at ?? currentLog.clock_in)
+          : null)
+        return
+      }
+      stopCapture()
+      setActiveLog(null)
+      setLunchStart(null)
     }
 
     void beat()  // immediate first beat
     const id = setInterval(beat, HEARTBEAT_MS)
     return () => clearInterval(id)
-  }, [activeLog?.id, activeLog?.status])  // re-run when log changes, not on every render
+  }, [activeLog?.id, activeLog?.status, timezone, stopCapture, user?.id])  // re-run when log changes, not on every render
+
+  // The database rollover runs on a one-minute schedule. Reconcile this tab
+  // shortly after the workspace's local midnight, then retry while the job runs.
+  useEffect(() => {
+    if (!activeLog || !user || activeLog.status === 'clocked_out') return
+
+    let timeout: ReturnType<typeof setTimeout>
+    let retries = 0
+    let cancelled = false
+    const checkForRollover = async () => {
+      if (cancelled) return
+      const today = todayInTz(timezone)
+      if (activeLogRef.current?.date === today) return
+
+      const { data, error } = await supabase
+        .from('time_logs')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('date', today)
+        .in('status', ['working', 'lunch'])
+        .maybeSingle()
+      if (cancelled) return
+      if (error) {
+        setClockError(`Could not refresh today's time session: ${error.message}`)
+      } else if (data) {
+        const currentLog = data as TimeLog
+        lastActivityRef.current = new Date(currentLog.last_activity_at ?? currentLog.clock_in).getTime()
+        setDayMinutes(0)
+        setActiveLog(currentLog)
+        setLunchStart(currentLog.status === 'lunch'
+          ? new Date(currentLog.lunch_started_at ?? currentLog.last_seen_at ?? currentLog.clock_in)
+          : null)
+        return
+      }
+
+      if (retries < 12) {
+        retries += 1
+        timeout = setTimeout(() => { void checkForRollover() }, 10_000)
+      }
+    }
+
+    const boundary = nextMidnightInTz(new Date(), timezone)
+    timeout = setTimeout(() => { void checkForRollover() }, Math.max(0, boundary.getTime() - Date.now() + 10_000))
+    return () => {
+      cancelled = true
+      clearTimeout(timeout)
+    }
+  }, [activeLog?.id, activeLog?.date, activeLog?.status, timezone, user?.id])
 
   // ── Keepalive clock-out: fires when browser/tab truly closes ───────────
   // fetch with keepalive:true is the only reliable way to send a request
@@ -265,7 +423,10 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
       const log = activeLogRef.current
       if (!log || !_authToken) return
       const clockOut = new Date().toISOString()
-      const total    = Math.round((Date.now() - new Date(log.clock_in).getTime()) / 60000)
+      const lunchStartedAt = log.status === 'lunch'
+        ? log.lunch_started_at ?? lunchStartRef.current
+        : null
+      const total = workedMinutes(log.clock_in, clockOut, lunchStartedAt, log.lunch_minutes)
       fetch(`${SUPABASE_URL}/rest/v1/time_logs?id=eq.${log.id}`, {
         method:    'PATCH',
         keepalive: true,
@@ -293,6 +454,36 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   // ── Clock actions ────────────────────────────────────────────────────────
+  const resolveCurrentActiveLog = useCallback(async (log: TimeLog): Promise<TimeLog | null> => {
+    const today = todayInTz(timezone)
+    if (log.date === today) return log
+
+    const { data, error } = await supabase
+      .from('time_logs')
+      .select('*')
+      .eq('user_id', log.user_id)
+      .eq('date', today)
+      .in('status', ['working', 'lunch'])
+      .maybeSingle()
+    if (error) {
+      setClockError(`Could not refresh today's time session: ${error.message}`)
+      return null
+    }
+    if (!data) {
+      setClockError('Your time session is no longer active. Refresh the page before clocking in again.')
+      return null
+    }
+
+    const currentLog = data as TimeLog
+    lastActivityRef.current = new Date(currentLog.last_activity_at ?? currentLog.clock_in).getTime()
+    setDayMinutes(0)
+    setActiveLog(currentLog)
+    setLunchStart(currentLog.status === 'lunch'
+      ? new Date(currentLog.lunch_started_at ?? currentLog.last_seen_at ?? currentLog.clock_in)
+      : null)
+    return currentLog
+  }, [timezone])
+
   const handleClockIn = useCallback(async () => {
     const u = userRef.current
     if (!u) return
@@ -309,7 +500,12 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
       .maybeSingle()
 
     if (existing) {
-      setActiveLog(existing as TimeLog)
+      const existingLog = existing as TimeLog
+      lastActivityRef.current = new Date(existingLog.last_activity_at ?? existingLog.clock_in).getTime()
+      setActiveLog(existingLog)
+      setLunchStart(existingLog.status === 'lunch'
+        ? new Date(existingLog.lunch_started_at ?? existingLog.last_seen_at ?? existingLog.clock_in)
+        : null)
       return
     }
 
@@ -325,8 +521,10 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
       clock_out:         null,
       status:            'working',
       total_minutes:     0,
+      lunch_minutes:     0,
       last_seen_at:      now,
       last_activity_at:  now,
+      lunch_started_at:  null,
     }
     setClockError(null)
     let { error } = await supabase.from('time_logs').insert(newLog)
@@ -348,13 +546,9 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
   }, [startCapture, timezone])
 
   const handleClockOut = useCallback(async () => {
-    const log = activeLogRef.current
+    const active = activeLogRef.current
     const u   = userRef.current
-    if (!log || !u) return
-
-    // Mark as user-initiated so init() won't restore this session on a
-    // subsequent page reload (distinguishes from keepalive clock-outs).
-    sessionStorage.setItem('__dt_explicit_clkout', 'true')
+    if (!active || !u) return
 
     // Warn if KPI daily update not submitted (non-blocking)
     const today = todayInTz(timezone)
@@ -375,43 +569,88 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
       if (!proceed) return
     }
 
-    stopCapture()
+    const log = await resolveCurrentActiveLog(active)
+    if (!log) return
     const now      = new Date().toISOString()
-    const elapsed  = (Date.now() - new Date(log.clock_in).getTime()) / 60000
-    const lunch    = lunchStartRef.current
-    const lunchMin = lunch ? (Date.now() - lunch.getTime()) / 60000 : 0
-    const total    = Math.round(elapsed - lunchMin)
+    const lunchStartedAt = log.status === 'lunch'
+      ? log.lunch_started_at ?? lunchStartRef.current
+      : null
+    const total = workedMinutes(log.clock_in, now, lunchStartedAt, log.lunch_minutes)
 
     setClockError(null)
-    const { error } = await supabase.from('time_logs')
+    const { data, error } = await supabase.from('time_logs')
       .update({ clock_out: now, status: 'clocked_out', total_minutes: total })
       .eq('id', log.id)
+      .in('status', ['working', 'lunch'])
+      .select('id')
+      .maybeSingle()
     if (error) { setClockError(`Could not clock out: ${error.message}`); return }
+    if (!data) {
+      setClockError('The time session has already ended. Refresh the page to see the latest status.')
+      return
+    }
 
+    // Mark user-initiated clock-out so init() won't restore it on reload.
+    sessionStorage.setItem('__dt_explicit_clkout', 'true')
+    stopCapture()
     setDayMinutes(p => p + total)
     setActiveLog(null)
     setLunchStart(null)
-  }, [stopCapture, timezone])
+  }, [resolveCurrentActiveLog, stopCapture, timezone])
 
   const handleStartLunch = useCallback(async () => {
-    const log = activeLogRef.current
+    const active = activeLogRef.current
+    if (!active) return
+    const log = await resolveCurrentActiveLog(active)
     if (!log) return
     setClockError(null)
-    const { error } = await supabase.from('time_logs').update({ status: 'lunch' }).eq('id', log.id)
+    const lunchStartedAt = new Date().toISOString()
+    const { data, error } = await supabase.from('time_logs')
+      .update({ status: 'lunch', lunch_started_at: lunchStartedAt })
+      .eq('id', log.id)
+      .eq('status', 'working')
+      .select('id')
+      .maybeSingle()
     if (error) { setClockError(`Could not start lunch: ${error.message}`); return }
-    setLunchStart(new Date())
-    setActiveLog(p => p ? { ...p, status: 'lunch' } : null)
-  }, [])
+    if (!data) {
+      setClockError('The time session has already ended. Refresh the page to see the latest status.')
+      return
+    }
+    setLunchStart(new Date(lunchStartedAt))
+    setActiveLog(p => p ? { ...p, status: 'lunch', lunch_started_at: lunchStartedAt } : null)
+  }, [resolveCurrentActiveLog])
 
   const handleEndLunch = useCallback(async () => {
-    const log = activeLogRef.current
+    const active = activeLogRef.current
+    if (!active) return
+    const log = await resolveCurrentActiveLog(active)
     if (!log) return
     setClockError(null)
-    const { error } = await supabase.from('time_logs').update({ status: 'working' }).eq('id', log.id)
+    const lunchStartedAt = log.lunch_started_at ?? lunchStartRef.current?.toISOString() ?? log.last_seen_at
+    const lunchStartMs = lunchStartedAt ? new Date(lunchStartedAt).getTime() : Number.NaN
+    const lunchDuration = Number.isFinite(lunchStartMs)
+      ? Math.max(0, Math.round((Date.now() - lunchStartMs) / 60_000))
+      : 0
+    const { data, error } = await supabase.from('time_logs')
+      .update({
+        status: 'working',
+        lunch_started_at: null,
+        lunch_minutes: (log.lunch_minutes ?? 0) + lunchDuration,
+      })
+      .eq('id', log.id)
+      .eq('status', 'lunch')
+      .select('id')
+      .maybeSingle()
     if (error) { setClockError(`Could not end lunch: ${error.message}`); return }
+    if (!data) {
+      setClockError('The time session has already ended. Refresh the page to see the latest status.')
+      return
+    }
     setLunchStart(null)
-    setActiveLog(p => p ? { ...p, status: 'working' } : null)
-  }, [])
+    setActiveLog(p => p
+      ? { ...p, status: 'working', lunch_started_at: null, lunch_minutes: (log.lunch_minutes ?? 0) + lunchDuration }
+      : null)
+  }, [resolveCurrentActiveLog])
 
   return (
     <ClockContext.Provider value={{

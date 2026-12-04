@@ -1,7 +1,7 @@
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 const THEME_KEY = 'dt-theme'
-export const DEFAULT_COLOR = '#2563eb'
+export const DEFAULT_COLOR = '#570861'
 
 const BRAND_SHADES: Record<number, { mix: 'white' | 'black'; amount: number }> = {
   50: { mix: 'white', amount: 0.96 },

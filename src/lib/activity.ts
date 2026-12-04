@@ -10,7 +10,28 @@
 // would falsely disconnect people who are actively working elsewhere.
 export const IDLE_THRESHOLD_MS = 20 * 60 * 1000
 
-export function isIdle(lastActivityAt: string | null | undefined): boolean {
+export type PresenceStatus = 'online' | 'idle' | 'offline'
+
+export function isIdle(lastActivityAt: string | null | undefined, now = Date.now()): boolean {
   if (!lastActivityAt) return false
-  return Date.now() - new Date(lastActivityAt).getTime() > IDLE_THRESHOLD_MS
+  const timestamp = new Date(lastActivityAt).getTime()
+  return Number.isFinite(timestamp) && now - timestamp > IDLE_THRESHOLD_MS
+}
+
+export function getPresenceStatus(
+  status: string | null | undefined,
+  sessionDate: string | null | undefined,
+  businessDate: string,
+  lastSeenAt: string | null | undefined,
+  lastActivityAt: string | null | undefined,
+  now = Date.now(),
+): PresenceStatus {
+  if ((status !== 'working' && status !== 'lunch') || sessionDate !== businessDate || !lastSeenAt) {
+    return 'offline'
+  }
+
+  const lastSeenMs = new Date(lastSeenAt).getTime()
+  if (!Number.isFinite(lastSeenMs) || now - lastSeenMs > IDLE_THRESHOLD_MS) return 'offline'
+  if (status === 'working' && isIdle(lastActivityAt, now)) return 'idle'
+  return 'online'
 }

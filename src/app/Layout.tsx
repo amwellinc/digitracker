@@ -7,6 +7,7 @@ import { useReportsAccess } from '@/hooks/useReportsAccess'
 import { useDataAgentAccess } from '@/hooks/useDataAgentAccess'
 import { useSubAccountBranding } from '@/hooks/useSubAccountBranding'
 import { useProjectMemberships } from '@/hooks/useProjectMemberships'
+import { NotificationsBell } from '@/features/notifications/NotificationsBell'
 
 const STAFF_NAV = [
   { to: '/',           end: true,  label: 'Time Tracking',   icon: '⏱',
@@ -147,7 +148,7 @@ function LayoutInner() {
   }
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden">
+    <div className="app-shell flex bg-gray-50 overflow-hidden">
 
       {/* Mobile backdrop */}
       {sidebarOpen && (
@@ -394,6 +395,7 @@ function LayoutInner() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+            <NotificationsBell />
             <ClockStatusBadge />
           </div>
         </header>

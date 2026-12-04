@@ -42,6 +42,7 @@ interface ProjectMemberStatusRow {
   role: User['role']
   status: 'working' | 'lunch' | null
   last_activity_at: string | null
+  last_seen_at: string | null
 }
 
 function AlertIcon({ level }: { level: ReturnType<typeof getAlertLevel> }) {
@@ -150,7 +151,7 @@ export function ProjectPage() {
     setMemberStatus(memberRows)
 
     // get_project_member_status returns {user_id, name, profile_image, role,
-    // status, last_activity_at}. role is returned so the UI can mark associates
+    // status, last_activity_at, last_seen_at}. role is returned so the UI can mark associates
     // and skip client-side notifications for them. Project members are shown
     // by name/avatar only (presence-only cross-tenant exposure), so the remaining User
     // fields are filled with inert placeholders rather than real data the
@@ -342,8 +343,8 @@ export function ProjectPage() {
         {memberStatus.map(m => (
           <div key={m.user_id} className="flex items-center gap-2">
             <span className={`w-2 h-2 rounded-full ${
-              presenceFromStatus(m.status, m.last_activity_at) === 'online' ? 'bg-green-500'
-                : presenceFromStatus(m.status, m.last_activity_at) === 'idle' ? 'bg-amber-500'
+              presenceFromStatus(m.status, m.last_activity_at, m.last_seen_at) === 'online' ? 'bg-green-500'
+                : presenceFromStatus(m.status, m.last_activity_at, m.last_seen_at) === 'idle' ? 'bg-amber-500'
                 : 'bg-gray-300'
             }`} />
             <span className="text-sm text-gray-700">{m.name}</span>

@@ -52,20 +52,20 @@ function wrapper({ children }: { children: React.ReactNode }) {
   )
 }
 
-const monitorTrack = {
-  getSettings: vi.fn().mockReturnValue({ displaySurface: 'monitor' }),
+const windowTrack = {
+  getSettings: vi.fn().mockReturnValue({ displaySurface: 'window' }),
   stop: vi.fn(),
   onended: null as null | (() => void),
 }
-const monitorStream = {
-  getVideoTracks: vi.fn().mockReturnValue([monitorTrack]),
-  getTracks: vi.fn().mockReturnValue([monitorTrack]),
+const windowStream = {
+  getVideoTracks: vi.fn().mockReturnValue([windowTrack]),
+  getTracks: vi.fn().mockReturnValue([windowTrack]),
 }
 
 describe('useScreenCapture', () => {
   beforeEach(() => {
     Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getDisplayMedia: vi.fn().mockResolvedValue(monitorStream) },
+      value: { getDisplayMedia: vi.fn().mockResolvedValue(windowStream) },
       writable: true, configurable: true,
     })
     // jsdom doesn't implement HTMLVideoElement.play — stub it
@@ -82,27 +82,16 @@ describe('useScreenCapture', () => {
     expect(result.current.error).toBeNull()
   })
 
-  it('start() sets isCapturing true on monitor selection', async () => {
+  it('requests and accepts a browser window', async () => {
     const { result } = renderHook(() => useScreenCapture(vi.fn()), { wrapper })
     await act(async () => { await result.current.start() })
     expect(result.current.isCapturing).toBe(true)
+    expect(navigator.mediaDevices.getDisplayMedia).toHaveBeenCalledWith({
+      video: { displaySurface: 'window' },
+    })
   })
 
-  it('start() rejects a shared window, stops the stream, and shows an error', async () => {
-    const windowTrack = { getSettings: vi.fn().mockReturnValue({ displaySurface: 'window' }), stop: vi.fn(), onended: null }
-    const windowStream = { getVideoTracks: vi.fn().mockReturnValue([windowTrack]), getTracks: vi.fn().mockReturnValue([windowTrack]) }
-    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValueOnce(windowStream as never)
-
-    const { result } = renderHook(() => useScreenCapture(vi.fn()), { wrapper })
-    let ok = true
-    await act(async () => { ok = await result.current.start() })
-    expect(ok).toBe(false)
-    expect(result.current.isCapturing).toBe(false)
-    expect(result.current.error).toMatch(/entire screen/i)
-    expect(windowTrack.stop).toHaveBeenCalled()
-  })
-
-  it('start() rejects a shared browser tab the same way', async () => {
+  it('rejects a shared tab and stops the stream', async () => {
     const tabTrack = { getSettings: vi.fn().mockReturnValue({ displaySurface: 'browser' }), stop: vi.fn(), onended: null }
     const tabStream = { getVideoTracks: vi.fn().mockReturnValue([tabTrack]), getTracks: vi.fn().mockReturnValue([tabTrack]) }
     vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValueOnce(tabStream as never)
@@ -112,19 +101,34 @@ describe('useScreenCapture', () => {
     await act(async () => { ok = await result.current.start() })
     expect(ok).toBe(false)
     expect(result.current.isCapturing).toBe(false)
+    expect(result.current.error).toMatch(/browser window/i)
     expect(tabTrack.stop).toHaveBeenCalled()
   })
 
-  it('start() accepts the stream when the browser does not report displaySurface at all', async () => {
+  it('rejects entire-screen sharing', async () => {
+    const monitorTrack = { getSettings: vi.fn().mockReturnValue({ displaySurface: 'monitor' }), stop: vi.fn(), onended: null }
+    const monitorStream = { getVideoTracks: vi.fn().mockReturnValue([monitorTrack]), getTracks: vi.fn().mockReturnValue([monitorTrack]) }
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValueOnce(monitorStream as never)
+
+    const { result } = renderHook(() => useScreenCapture(vi.fn()), { wrapper })
+    let ok = true
+    await act(async () => { ok = await result.current.start() })
+    expect(ok).toBe(false)
+    expect(result.current.isCapturing).toBe(false)
+    expect(monitorTrack.stop).toHaveBeenCalled()
+  })
+
+  it('rejects streams when the browser does not report displaySurface', async () => {
     const unknownTrack = { getSettings: vi.fn().mockReturnValue({}), stop: vi.fn(), onended: null }
     const unknownStream = { getVideoTracks: vi.fn().mockReturnValue([unknownTrack]), getTracks: vi.fn().mockReturnValue([unknownTrack]) }
     vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValueOnce(unknownStream as never)
 
     const { result } = renderHook(() => useScreenCapture(vi.fn()), { wrapper })
-    let ok = false
+    let ok = true
     await act(async () => { ok = await result.current.start() })
-    expect(ok).toBe(true)
-    expect(result.current.isCapturing).toBe(true)
+    expect(ok).toBe(false)
+    expect(result.current.isCapturing).toBe(false)
+    expect(unknownTrack.stop).toHaveBeenCalled()
   })
 
   it('stop() sets isCapturing false', async () => {

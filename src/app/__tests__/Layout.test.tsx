@@ -28,6 +28,9 @@ vi.mock('@/hooks/useProjectMemberships', () => ({
 }))
 vi.mock('@/hooks/useReportsAccess', () => ({ useReportsAccess: () => false }))
 vi.mock('@/hooks/useSubAccountBranding', () => ({ useSubAccountBranding: () => ({ companyName: null, logoUrl: null }) }))
+vi.mock('@/features/notifications/NotificationsBell', () => ({
+  NotificationsBell: () => <button type="button">Notifications</button>,
+}))
 
 const staffUser: User = {
   id: 'u1', email: 'a@a.com', name: 'Alice', role: 'Staff', sub_account: 'AM333',
@@ -70,5 +73,11 @@ describe('Layout — dynamic Projects nav', () => {
     renderLayout()
     expect(screen.getByText('PROJECTS-JohnBakery')).toBeInTheDocument()
     expect(screen.getByText('PROJECTS-AcmeCorp')).toBeInTheDocument()
+  })
+
+  it('shows notifications in the standard app shell', () => {
+    useProjectMembershipsMock.mockReturnValue({ memberships: [], loading: false })
+    renderLayout()
+    expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument()
   })
 })

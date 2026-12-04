@@ -14,15 +14,15 @@ export function LoginPage() {
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-2 bg-white">
 
-      {/* ── Branding panel — desktop only — light + violet, matching digitracker.digi5y.co ── */}
+      {/* ── Branding panel — desktop only ── */}
       <div
         className="hidden lg:flex relative flex-col justify-between px-12 py-14 overflow-hidden"
-        style={{ background: 'linear-gradient(160deg, #F8FAFF 0%, #EEF2FF 100%)' }}
+        style={{ background: 'linear-gradient(160deg, #fcfaf9 0%, #e6ddd6 100%)' }}
       >
         <div
           aria-hidden="true"
           className="absolute -top-32 -left-24 w-[560px] h-[560px] rounded-full opacity-40 pointer-events-none blur-3xl"
-          style={{ background: 'radial-gradient(circle, #DDD6FE 0%, transparent 70%)' }}
+          style={{ background: 'radial-gradient(circle, #a37cf0 0%, transparent 70%)' }}
         />
 
         <a href={MARKETING_SITE_URL} className="relative flex items-center gap-2.5 w-fit">
@@ -37,7 +37,7 @@ export function LoginPage() {
           <h1 className="font-heading text-3xl xl:text-4xl font-extrabold tracking-tight leading-[1.15] mb-5 text-slate-900">
             Your team,{' '}
             <span className="text-transparent bg-clip-text"
-              style={{ backgroundImage: 'linear-gradient(135deg, #6D28D9 0%, #2563EB 100%)' }}>
+              style={{ backgroundImage: 'linear-gradient(135deg, #570861 0%, #682bd7 100%)' }}>
               tracked in real time.
             </span>
           </h1>

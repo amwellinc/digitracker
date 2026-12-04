@@ -8,13 +8,10 @@ import { updateBrandingCache } from '@/hooks/useSubAccountBranding'
 import { DEFAULT_COLOR, isValidBrandColor } from '@/lib/theme'
 
 const BRAND_COLORS = [
-  { label: 'Blue', value: '#2563eb' },
-  { label: 'Indigo', value: '#4f46e5' },
-  { label: 'Violet', value: '#7c3aed' },
-  { label: 'Teal', value: '#0d9488' },
-  { label: 'Emerald', value: '#059669' },
-  { label: 'Rose', value: '#e11d48' },
-  { label: 'Orange', value: '#ea580c' },
+  { label: 'Deep Purple', value: '#570861' },
+  { label: 'Purple Heart', value: '#682bd7' },
+  { label: 'Medium Red Violet', value: '#bd2e95' },
+  { label: 'Black', value: '#010101' },
 ]
 
 function InfoRow({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {

@@ -10,8 +10,8 @@ export interface DayStatusDatum {
 // list never repaints what a color means.
 const SERIES: { key: keyof Omit<DayStatusDatum, 'label'>; name: string; color: string }[] = [
   { key: 'present', name: 'Present',  color: '#059669' },
-  { key: 'onLeave', name: 'On Leave', color: '#2563EB' },
-  { key: 'timeOff', name: 'Time Off', color: '#0891B2' },
+  { key: 'onLeave', name: 'On Leave', color: '#a37cf0' },
+  { key: 'timeOff', name: 'Time Off', color: '#bd2e95' },
   { key: 'absent',  name: 'Absent',   color: '#EF4444' },
 ]
 

@@ -10,12 +10,28 @@ export function NotificationsBell() {
   const channelId = useId()
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<Notification[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [realtimeError, setRealtimeError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    if (!user) return
-    const { data } = await supabase.from('notifications').select('*')
-      .eq('user_id', user.id).order('created_at', { ascending: false }).limit(20)
-    setItems((data ?? []) as Notification[])
+    if (!user) {
+      setItems([])
+      setLoadError(null)
+      setRealtimeError(null)
+      return
+    }
+    try {
+      const { data, error: queryError } = await supabase.from('notifications').select('*')
+        .eq('user_id', user.id).order('created_at', { ascending: false }).limit(20)
+      if (queryError) {
+        setLoadError(queryError.message)
+        return
+      }
+      setItems((data ?? []) as Notification[])
+      setLoadError(null)
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load notifications.')
+    }
   }, [user])
 
   useEffect(() => { void load() }, [load])
@@ -24,7 +40,13 @@ export function NotificationsBell() {
     if (!user) return
     const ch = supabase.channel(`notifications-bell:${channelId}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` }, () => void load())
-      .subscribe()
+      .subscribe(status => {
+        if (status === 'SUBSCRIBED') {
+          setRealtimeError(null)
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setRealtimeError('Live notification updates are temporarily unavailable. Reopen notifications to refresh.')
+        }
+      })
     return () => { void supabase.removeChannel(ch) }
   }, [user, load, channelId])
 
@@ -32,13 +54,28 @@ export function NotificationsBell() {
 
   async function markAllRead() {
     if (!user || unread === 0) return
-    await supabase.from('notifications').update({ read: true }).eq('user_id', user.id).eq('read', false)
-    setItems(prev => prev.map(n => ({ ...n, read: true })))
+    try {
+      const { error: updateError } = await supabase.from('notifications').update({ read: true })
+        .eq('user_id', user.id).eq('read', false)
+      if (updateError) {
+        setLoadError(updateError.message)
+        return
+      }
+      setItems(prev => prev.map(n => ({ ...n, read: true })))
+      setLoadError(null)
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to update notifications.')
+    }
+  }
+
+  function toggleOpen() {
+    setOpen(next => !next)
+    if (!open) void load()
   }
 
   return (
     <div className="relative">
-      <button onClick={() => setOpen(o => !o)} aria-label={`Notifications (${unread} unread)`}
+      <button onClick={toggleOpen} aria-label={`Notifications (${unread} unread)`}
         className="relative w-10 h-10 rounded-full hover:bg-gray-100 flex items-center justify-center">
         <span aria-hidden="true">🔔</span>
         {unread > 0 && (
@@ -53,6 +90,11 @@ export function NotificationsBell() {
             <p className="text-sm font-semibold text-gray-900">Notifications</p>
             <button onClick={() => void markAllRead()} className="text-xs text-violet-600 hover:text-violet-800">Mark all read</button>
           </div>
+          {(loadError || realtimeError) && (
+            <p role="alert" className="px-4 py-2 text-xs text-red-600">
+              {loadError ?? realtimeError}
+            </p>
+          )}
           <ul className="max-h-96 overflow-y-auto divide-y divide-gray-100">
             {items.length === 0 && <li className="px-4 py-6 text-sm text-gray-400 text-center">No notifications yet</li>}
             {items.map(n => (
