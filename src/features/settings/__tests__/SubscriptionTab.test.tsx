@@ -13,7 +13,7 @@ const mocked = vi.hoisted(() => ({
     created_at: '2026-01-01T00:00:00Z',
   },
   plans: [
-    { id: 'free', name: 'Free', price_monthly: 0, price_annual: 0, max_seats: 3, features: [], is_active: true, sort_order: 0 },
+    { id: 'free', name: 'Free', price_monthly: 0, price_annual: 0, max_seats: 5, features: [], is_active: true, sort_order: 0 },
     { id: 'business', name: 'Business', price_monthly: 39.9, price_annual: 399, max_seats: 100, features: [], is_active: true, sort_order: 1 },
   ],
   prices: [{ plan_id: 'business', price_monthly: 39.9, price_annual: 382.8 }],
@@ -84,7 +84,7 @@ describe('SubscriptionTab billing actions', () => {
   it('sends the selected billing cycle to checkout for a free-plan upgrade', async () => {
     mocked.subscription = {
       plan: 'free',
-      seats: 3,
+      seats: 5,
       status: 'active',
       billing_cycle: 'monthly',
       billing_date: null,
@@ -103,7 +103,7 @@ describe('SubscriptionTab billing actions', () => {
   })
 
   it('shows the real reason when a free-plan upgrade cannot start checkout', async () => {
-    mocked.subscription = { ...mocked.subscription, plan: 'free', seats: 3 }
+    mocked.subscription = { ...mocked.subscription, plan: 'free', seats: 5 }
     mocked.invoke.mockResolvedValue({
       data: null,
       error: {

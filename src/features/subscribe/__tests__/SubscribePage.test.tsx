@@ -24,7 +24,7 @@ vi.mock('@/lib/supabase', () => ({
 import { SubscribePage } from '../SubscribePage'
 
 const freePlan = {
-  id: 'free', name: 'Free', price_monthly: 0, price_annual: 0, max_seats: 3,
+  id: 'free', name: 'Free', price_monthly: 0, price_annual: 0, max_seats: 5,
   features: [], is_active: true, sort_order: 1,
 }
 const usd = { code: 'USD', symbol: '$', flag: '🇺🇸', is_active: true, sort_order: 1 }
@@ -47,7 +47,7 @@ describe('SubscribePage — country and timezone at signup', () => {
   it('lets a new sub-account pick any country and timezone and sends both to provision-subscription', async () => {
     render(<MemoryRouter><SubscribePage /></MemoryRouter>)
 
-    await screen.findByText('Up to 3 users')
+    await screen.findByText('Up to 5 users')
     await userEvent.click(screen.getByRole('button', { name: /Free/ }))
 
     await userEvent.type(screen.getByPlaceholderText('Acme Corp'), 'DERMITAGE')
@@ -70,7 +70,7 @@ describe('SubscribePage — country and timezone at signup', () => {
   it('defaults the timezone and leaves country unset when the admin picks neither', async () => {
     render(<MemoryRouter><SubscribePage /></MemoryRouter>)
 
-    await screen.findByText('Up to 3 users')
+    await screen.findByText('Up to 5 users')
     await userEvent.click(screen.getByRole('button', { name: /Free/ }))
 
     await userEvent.type(screen.getByPlaceholderText('Acme Corp'), 'Acme')
@@ -107,7 +107,7 @@ describe('SubscribePage — sign-up errors', () => {
     })
     render(<MemoryRouter><SubscribePage /></MemoryRouter>)
 
-    await screen.findByText('Up to 3 users')
+    await screen.findByText('Up to 5 users')
     await userEvent.click(screen.getByRole('button', { name: /Free/ }))
     await userEvent.type(screen.getByPlaceholderText('Acme Corp'), 'Acme')
     await userEvent.type(screen.getByPlaceholderText('you@company.com'), 'taken@acme.com')
@@ -132,32 +132,32 @@ describe('SubscribePage — prefill from the marketing-site CTA', () => {
   it('prefills the work email passed as ?email= from the marketing site', async () => {
     render(<MemoryRouter initialEntries={['/subscribe?email=owner%40acme.com']}><SubscribePage /></MemoryRouter>)
 
-    await screen.findByText('Up to 3 users')
+    await screen.findByText('Up to 5 users')
     expect(screen.getByPlaceholderText('you@company.com')).toHaveValue('owner@acme.com')
   })
 
   it('ignores an ?email= value that is not a valid email address', async () => {
     render(<MemoryRouter initialEntries={['/subscribe?email=not-an-email']}><SubscribePage /></MemoryRouter>)
 
-    await screen.findByText('Up to 3 users')
+    await screen.findByText('Up to 5 users')
     expect(screen.getByPlaceholderText('you@company.com')).toHaveValue('')
   })
 
   it('defaults to monthly billing and only switches to annual on ?cycle=annual', async () => {
     const { unmount } = render(<MemoryRouter initialEntries={['/subscribe?cycle=bogus']}><SubscribePage /></MemoryRouter>)
-    await screen.findByText('Up to 3 users')
+    await screen.findByText('Up to 5 users')
     expect(screen.getByRole('button', { name: 'Monthly' })).toHaveAttribute('aria-pressed', 'true')
     unmount()
 
     render(<MemoryRouter initialEntries={['/subscribe?cycle=annual']}><SubscribePage /></MemoryRouter>)
-    await screen.findByText('Up to 3 users')
+    await screen.findByText('Up to 5 users')
     expect(screen.getByRole('button', { name: /Annual/ })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('preselects the plan passed as ?plan=', async () => {
     render(<MemoryRouter initialEntries={['/subscribe?plan=free']}><SubscribePage /></MemoryRouter>)
 
-    await screen.findByText('Up to 3 users')
+    await screen.findByText('Up to 5 users')
     expect(screen.getByRole('button', { name: /Free/ })).toHaveTextContent('✓ Selected')
   })
 })
