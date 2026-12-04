@@ -231,7 +231,7 @@ export function ResetPasswordPage() {
         <button
           type="submit"
           disabled={status === 'loading'}
-          className="w-full bg-violet-600 hover:bg-violet-700 text-white rounded-lg py-2.5 text-sm font-semibold disabled:opacity-50 transition-colors"
+          className="w-full bg-brand-gradient hover:opacity-95 text-white rounded-lg py-2.5 text-sm font-semibold disabled:opacity-50 transition-colors"
         >
           {status === 'loading' ? 'Setting password…' : 'Set Password'}
         </button>

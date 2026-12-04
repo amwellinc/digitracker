@@ -55,6 +55,7 @@ export default {
         blue: brandScale,
         indigo: brandScale,
         purple: brandScale,
+        sky: brandScale,
         pink: redVioletScale,
         fuchsia: redVioletScale,
         'deep-purple': '#570861',

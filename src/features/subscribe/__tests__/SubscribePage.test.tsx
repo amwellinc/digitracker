@@ -126,3 +126,11 @@ describe('SubscribePage — prefill from the marketing-site CTA', () => {
     expect(screen.getByRole('button', { name: /Free/ })).toHaveTextContent('✓ Selected')
   })
 })
+
+describe('SubscribePage — footer link', () => {
+  it('sends "Know more" visitors to the marketing site, not the app root', async () => {
+    render(<MemoryRouter><SubscribePage /></MemoryRouter>)
+    expect(await screen.findByRole('link', { name: /know more about digitracker/i }))
+      .toHaveAttribute('href', 'https://digitracker.digi5y.co')
+  })
+})

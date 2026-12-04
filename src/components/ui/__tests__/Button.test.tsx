@@ -25,4 +25,9 @@ describe('Button', () => {
     render(<Button variant="danger">Delete</Button>)
     expect(screen.getByRole('button')).toHaveClass('text-red-600')
   })
+
+  it('gives the primary variant the marketing-site brand gradient', () => {
+    render(<Button>Start</Button>)
+    expect(screen.getByRole('button')).toHaveClass('bg-brand-gradient')
+  })
 })

@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom'
 import { AuthForm } from './AuthForm'
 
 // Deliberately separate from /login and not linked from it — Platform Admin
@@ -20,9 +19,9 @@ export function AdminLoginPage() {
         </div>
 
         <div className="text-center mt-6">
-          <Link to="/" className="text-xs text-white/30 hover:text-white/60 transition-colors">
+          <a href="https://digitracker.digi5y.co" className="text-xs text-white/30 hover:text-white/60 transition-colors">
             ← Back to digitracker.digi5y.co
-          </Link>
+          </a>
         </div>
       </div>
     </div>

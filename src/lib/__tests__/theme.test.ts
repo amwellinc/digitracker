@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { applyBrandColor, isValidBrandColor } from '../theme'
+import { applyBrandColor, isValidBrandColor, DEFAULT_COLOR } from '../theme'
 
 describe('workspace brand color', () => {
   beforeEach(() => {
@@ -23,5 +23,21 @@ describe('workspace brand color', () => {
 
   it('rejects invalid colors instead of applying them', () => {
     expect(() => applyBrandColor('#12')).toThrow('Brand color must be a six-digit hex color.')
+  })
+
+  it('uses the marketing-site palette (Portage, Purple Heart, Deep Purple) for the default brand color', () => {
+    applyBrandColor(DEFAULT_COLOR)
+
+    const css = document.documentElement.style
+    expect(css.getPropertyValue('--color-brand')).toBe('#570861')
+    expect(css.getPropertyValue('--color-brand-400')).toBe('163 124 240') // Portage #a37cf0
+    expect(css.getPropertyValue('--color-brand-500')).toBe('104 43 215')  // Purple Heart #682bd7
+    expect(css.getPropertyValue('--color-brand-600')).toBe('87 8 97')     // Deep Purple #570861
+  })
+
+  it('still derives the palette for a custom sub-account color', () => {
+    applyBrandColor('#0d9488')
+    expect(document.documentElement.style.getPropertyValue('--color-brand-600')).toBe('13 148 136')
+    expect(document.documentElement.style.getPropertyValue('--color-brand-500')).not.toBe('104 43 215')
   })
 })

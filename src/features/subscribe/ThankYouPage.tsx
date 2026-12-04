@@ -38,7 +38,7 @@ export function ThankYouPage() {
 
         <Link
           to="/login"
-          className="mt-7 inline-flex w-full items-center justify-center bg-violet-700 hover:bg-violet-800 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-violet-600/30 text-white rounded-lg py-3 text-sm font-semibold transition-all"
+          className="mt-7 inline-flex w-full items-center justify-center bg-brand-gradient hover:opacity-95 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-violet-600/30 text-white rounded-lg py-3 text-sm font-semibold transition-all"
           style={{ minHeight: '46px' }}
         >
           Go to Sign In →

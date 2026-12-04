@@ -260,7 +260,7 @@ export function SubscribePage() {
                     }`}
                   >
                     {isPopular && (
-                      <span className="absolute -top-3 left-1/2 -translate-x-1/2 bg-violet-700 text-white text-[10px] font-bold uppercase tracking-wide px-2.5 py-1 rounded-full">
+                      <span className="absolute -top-3 left-1/2 -translate-x-1/2 bg-pink-600 text-white text-[10px] font-bold uppercase tracking-wide px-2.5 py-1 rounded-full">
                         Most Popular
                       </span>
                     )}
@@ -333,7 +333,7 @@ export function SubscribePage() {
               </Field>
 
               <button type="submit" disabled={!formValid}
-                className="w-full bg-violet-700 hover:bg-violet-800 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-violet-600/30 disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none text-white rounded-lg py-3 text-sm font-semibold transition-all"
+                className="w-full bg-brand-gradient hover:opacity-95 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-violet-600/30 disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none text-white rounded-lg py-3 text-sm font-semibold transition-all"
                 style={{ minHeight: '46px' }}>
                 Continue to Review →
               </button>
@@ -373,7 +373,7 @@ export function SubscribePage() {
                 ← Back
               </button>
               <button type="button" onClick={() => void confirmSubscribe()} disabled={submitting}
-                className="flex-1 py-2.5 rounded-xl bg-violet-700 hover:bg-violet-800 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-violet-600/30 text-white text-sm font-semibold disabled:opacity-50 disabled:transform-none disabled:shadow-none transition-all">
+                className="flex-1 py-2.5 rounded-xl bg-brand-gradient hover:opacity-95 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-violet-600/30 text-white text-sm font-semibold disabled:opacity-50 disabled:transform-none disabled:shadow-none transition-all">
                 {submitting ? 'Processing…' : chosenPlan.id === 'free' ? 'Start Free Plan' : 'Confirm & Subscribe'}
               </button>
             </div>
@@ -381,9 +381,9 @@ export function SubscribePage() {
         )}
 
         <footer className="text-center mt-16">
-          <Link to="/" className="text-xs text-slate-400 hover:text-violet-700 transition-colors">
+          <a href="https://digitracker.digi5y.co" className="text-xs text-slate-400 hover:text-violet-700 transition-colors">
             Know more about DIGITRACKER by DIGI5Y →
-          </Link>
+          </a>
         </footer>
       </main>
     </div>

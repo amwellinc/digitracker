@@ -5,12 +5,12 @@
 @layer base {
   :root {
     --color-brand: #570861;
-    --color-brand-50: 248 245 249;
-    --color-brand-100: 242 235 242;
-    --color-brand-200: 225 211 227;
-    --color-brand-300: 201 176 204;
-    --color-brand-400: 178 137 183;
-    --color-brand-500: 129 70 137;
+    --color-brand-50: 248 245 254;
+    --color-brand-100: 240 234 253;
+    --color-brand-200: 225 211 251;
+    --color-brand-300: 196 172 246;
+    --color-brand-400: 163 124 240;
+    --color-brand-500: 104 43 215;
     --color-brand-600: 87 8 97;
     --color-brand-700: 75 7 83;
     --color-brand-800: 61 6 68;
@@ -90,6 +90,11 @@ html.dark .bg-white {
 }
 
 @layer utilities {
+  /* Signature marketing-site gradient: Deep Purple → Purple Heart → Medium Red Violet. */
+  .bg-brand-gradient {
+    background-image: linear-gradient(90deg, #570861 0%, #682bd7 55%, #bd2e95 100%);
+  }
+
   .app-shell {
     height: 100vh;
     height: 100dvh;
