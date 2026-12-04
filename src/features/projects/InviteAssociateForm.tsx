@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { readFunctionError } from '@/lib/functionError'
 
 interface Props {
   projectId: string
@@ -7,18 +8,6 @@ interface Props {
 }
 
 type InviteResult = { status?: 'invited' | 'added' | 'already_member'; error?: string }
-
-// supabase-js wraps non-2xx responses in a FunctionsHttpError whose
-// `context` is the raw Response — read the function's own error message.
-async function readFunctionError(error: { message: string; context?: unknown }): Promise<string> {
-  if (error.context instanceof Response) {
-    try {
-      const body = await error.context.json() as { error?: string }
-      if (body.error) return body.error
-    } catch { /* fall through */ }
-  }
-  return error.message
-}
 
 export function InviteAssociateForm({ projectId, onInvited }: Props) {
   const [email, setEmail] = useState('')

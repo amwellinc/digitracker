@@ -84,6 +84,41 @@ describe('SubscribePage — country and timezone at signup', () => {
   })
 })
 
+describe('SubscribePage — sign-up errors', () => {
+  beforeEach(async () => {
+    const { supabase } = await import('@/lib/supabase')
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
+      const data = table === 'plan_configs' ? [freePlan] : table === 'currencies' ? [usd] : []
+      const qb = { select: () => qb, eq: () => qb, order: () => Promise.resolve({ data }) }
+      return qb as unknown as ReturnType<typeof supabase.from>
+    })
+  })
+
+  it("shows the function's own error message instead of the generic non-2xx text", async () => {
+    invokeMock.mockReset().mockResolvedValue({
+      data: null,
+      error: {
+        message: 'Edge Function returned a non-2xx status code',
+        context: new Response(
+          JSON.stringify({ error: 'An account with this email already exists. Try signing in instead.' }),
+          { status: 409 },
+        ),
+      },
+    })
+    render(<MemoryRouter><SubscribePage /></MemoryRouter>)
+
+    await screen.findByText('Up to 3 users')
+    await userEvent.click(screen.getByRole('button', { name: /Free/ }))
+    await userEvent.type(screen.getByPlaceholderText('Acme Corp'), 'Acme')
+    await userEvent.type(screen.getByPlaceholderText('you@company.com'), 'taken@acme.com')
+    await userEvent.click(screen.getByRole('button', { name: /continue to review/i }))
+    await userEvent.click(screen.getByRole('button', { name: /start free plan/i }))
+
+    expect(await screen.findByText(/already exists/i)).toBeInTheDocument()
+    expect(screen.queryByText(/non-2xx/i)).not.toBeInTheDocument()
+  })
+})
+
 describe('SubscribePage — prefill from the marketing-site CTA', () => {
   beforeEach(async () => {
     const { supabase } = await import('@/lib/supabase')

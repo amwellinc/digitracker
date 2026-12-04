@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
+import { readFunctionError } from '@/lib/functionError'
 import { COUNTRY_OPTIONS } from '@/lib/constants'
 import { TIMEZONE_OPTIONS, DEFAULT_TIMEZONE } from '@/lib/timezone'
 
@@ -145,8 +146,11 @@ export function SubscribePage() {
       planName?: string; trialStartsAt?: string | null; trialEndsAt?: string | null
     } | null
     if (fnError || !result?.success) {
+      const message = result?.error
+        ?? (fnError ? await readFunctionError(fnError) : null)
+        ?? 'Something went wrong. Please try again.'
       setSubmitting(false)
-      setError(result?.error ?? fnError?.message ?? 'Something went wrong. Please try again.')
+      setError(message)
       return
     }
 
