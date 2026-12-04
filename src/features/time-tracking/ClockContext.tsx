@@ -7,6 +7,7 @@ import type { TimeLog } from '@/types'
 import { nextMidnightInTz, todayInTz } from '@/lib/timezone'
 import { IDLE_THRESHOLD_MS } from '@/lib/activity'
 import { workedMinutes } from './timeLogUtils'
+import { clearResumeDeadline, getResumeDeadline, needsCaptureResume } from './captureGuard'
 
 const SUPABASE_URL     = import.meta.env.VITE_SUPABASE_URL as string
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string
@@ -33,6 +34,11 @@ interface ClockContextValue {
   isCapturing:      boolean
   captureError:     string | null
   clockError:       string | null
+  /** Clocked in and working, but screen capture is not running. */
+  captureResumeRequired: boolean
+  /** Epoch ms when the session is clocked out unless sharing resumes. */
+  captureResumeDeadline: number | null
+  handleResumeCapture: () => Promise<void>
   handleClockIn:    () => Promise<void>
   handleClockOut:   () => Promise<void>
   handleStartLunch: () => Promise<void>
@@ -130,6 +136,37 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
     stop:  stopCapture,
   } = useScreenCapture(handleForcedClockOut)
 
+  // ── Capture guard: a working session must have screen capture running ──
+  // A restored session (reload, new tab, midnight rollover) has no capture
+  // until the employee re-shares. Give them a short grace period, then clock
+  // them out — the same outcome as stopping the share mid-session.
+  const captureResumeRequired = needsCaptureResume(activeLog, isCapturing)
+  const [captureResumeDeadline, setCaptureResumeDeadline] = useState<number | null>(null)
+  const forcedClockOutRef = useRef(handleForcedClockOut)
+  forcedClockOutRef.current = handleForcedClockOut
+  const activeLogId = activeLog?.id ?? null
+
+  useEffect(() => {
+    if (!activeLogId) { setCaptureResumeDeadline(null); return }
+    if (!captureResumeRequired) {
+      clearResumeDeadline(activeLogId)
+      setCaptureResumeDeadline(null)
+      return
+    }
+    const deadline = getResumeDeadline(activeLogId, Date.now())
+    setCaptureResumeDeadline(deadline)
+    const timer = setTimeout(() => {
+      clearResumeDeadline(activeLogId)
+      void forcedClockOutRef.current()
+    }, Math.max(0, deadline - Date.now()))
+    return () => clearTimeout(timer)
+  }, [activeLogId, captureResumeRequired])
+
+  const handleResumeCapture = useCallback(async () => {
+    const ok = await startCapture()
+    if (ok) setClockError(null)
+  }, [startCapture])
+
   // ── On mount: restore today's session + detect stale abandoned logs ────
   useEffect(() => {
     if (!user) return
@@ -216,8 +253,9 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // Session looks live — restore it (screen-capture is NOT restarted;
-      // user must click Clock In again, which re-requests screen share permission)
+      // Session looks live — restore it. Screen capture cannot be restarted
+      // without a user gesture, so the capture guard below shows a "Resume
+      // screen sharing" prompt and clocks out if it is not resumed in time.
       lastActivityRef.current = new Date(active.last_activity_at ?? active.clock_in).getTime()
       setActiveLog(active)
       setLunchStart(active.status === 'lunch'
@@ -500,7 +538,10 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
       .maybeSingle()
 
     if (existing) {
+      // Re-joining an open session still needs screen sharing — restoring it
+      // without capture is how sessions ran for days with no screenshots.
       const existingLog = existing as TimeLog
+      if (existingLog.status === 'working' && !isCapturing && !(await startCapture())) return
       lastActivityRef.current = new Date(existingLog.last_activity_at ?? existingLog.clock_in).getTime()
       setActiveLog(existingLog)
       setLunchStart(existingLog.status === 'lunch'
@@ -543,7 +584,7 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
       return
     }
     setActiveLog(newLog)
-  }, [startCapture, timezone])
+  }, [startCapture, isCapturing, timezone])
 
   const handleClockOut = useCallback(async () => {
     const active = activeLogRef.current
@@ -656,6 +697,7 @@ export function ClockProvider({ children }: { children: React.ReactNode }) {
     <ClockContext.Provider value={{
       activeLog, dayMinutes, lunchStart,
       isCapturing, captureError, clockError,
+      captureResumeRequired, captureResumeDeadline, handleResumeCapture,
       handleClockIn, handleClockOut, handleStartLunch, handleEndLunch,
     }}>
       {children}

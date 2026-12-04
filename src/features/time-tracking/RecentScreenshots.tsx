@@ -37,7 +37,7 @@ export function RecentScreenshots({ userId, timezone = DEFAULT_TIMEZONE }: { use
               onClick={() => setLightbox(s)}
               className="aspect-video bg-gray-100 rounded-lg overflow-hidden hover:opacity-90 transition-opacity"
             >
-              <img src={s.url} alt="Screenshot" className="w-full h-full object-cover" />
+              <img src={s.url} alt="Screenshot" className="w-full h-full object-cover" loading="lazy" decoding="async" />
             </button>
           ))}
         </div>

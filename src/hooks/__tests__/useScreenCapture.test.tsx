@@ -2,6 +2,7 @@ import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { useScreenCapture } from '../useScreenCapture'
+import { supabase } from '@/lib/supabase'
 import { AuthContext } from '@/features/auth/AuthContext'
 import type { User } from '@/types'
 
@@ -136,5 +137,47 @@ describe('useScreenCapture', () => {
     await act(async () => { await result.current.start() })
     act(() => { result.current.stop() })
     expect(result.current.isCapturing).toBe(false)
+  })
+
+  describe('capturing frames', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+        configurable: true, value: vi.fn().mockReturnValue({ drawImage: vi.fn() }),
+      })
+      Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+        configurable: true,
+        value(cb: (b: Blob | null) => void) { cb(new Blob(['jpg'], { type: 'image/jpeg' })) },
+      })
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('uploads a JPEG blob without a base64 round trip', async () => {
+      const { result } = renderHook(() => useScreenCapture(vi.fn()), { wrapper })
+      await act(async () => { await result.current.start() })
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+
+      const upload = vi.mocked(supabase.storage.from('screenshots').upload)
+      expect(upload).toHaveBeenCalledTimes(1)
+      expect(upload.mock.calls[0][1]).toBeInstanceOf(Blob)
+      expect(result.current.error).toBeNull()
+    })
+
+    it('shows an error when screenshots repeatedly fail to upload', async () => {
+      const upload = vi.mocked(supabase.storage.from('screenshots').upload)
+      upload.mockResolvedValue({ data: null, error: { message: 'Bucket quota exceeded' } } as never)
+
+      const { result } = renderHook(() => useScreenCapture(vi.fn()), { wrapper })
+      await act(async () => { await result.current.start() })
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+      expect(result.current.error).toBeNull() // one failure can be a blip
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(19 * 60 * 1000) })
+      expect(result.current.error).toMatch(/screenshots are not being saved/i)
+      expect(result.current.error).toMatch(/Bucket quota exceeded/)
+      expect(result.current.isCapturing).toBe(true)
+
+      upload.mockResolvedValue({ data: { path: 'u/1.jpg' }, error: null } as never)
+    })
   })
 })

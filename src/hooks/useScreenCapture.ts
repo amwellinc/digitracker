@@ -13,6 +13,17 @@ interface CaptureState {
 const POLL_MS = 30_000
 const MIN_MS  = 11 * 60 * 1000
 const MAX_MS  = 18 * 60 * 1000
+// Screenshots are proof-of-work, not pixel-perfect: cap the width so a 4K
+// window doesn't upload a multi-megabyte frame every capture.
+const MAX_CAPTURE_WIDTH = 1600
+const JPEG_QUALITY = 0.7
+// One failed upload can be a network blip; two in a row means captures are
+// not reaching the server, which the employee needs to know about.
+const FAILURES_BEFORE_ALERT = 2
+
+function toJpeg(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY))
+}
 
 function randomDelay() {
   return MIN_MS + Math.floor(Math.random() * (MAX_MS - MIN_MS + 1))
@@ -32,6 +43,7 @@ export function useScreenCapture(onForcedClockOut: () => void) {
   const userRef          = useRef(user)
   const timezoneRef      = useRef(timezone)
   const visHandlerRef    = useRef<(() => void) | null>(null)
+  const failuresRef      = useRef(0)
 
   useEffect(() => { userRef.current = user }, [user])
   useEffect(() => { timezoneRef.current = timezone }, [timezone])
@@ -42,40 +54,41 @@ export function useScreenCapture(onForcedClockOut: () => void) {
     if (!streamRef.current || !videoRef.current || !canvasRef.current || !userRef.current) return
 
     busyRef.current = true
+    const fail = (reason: string) => {
+      failuresRef.current += 1
+      if (failuresRef.current >= FAILURES_BEFORE_ALERT) {
+        setState(prev => ({
+          ...prev,
+          error: `Screenshots are not being saved (${reason}). Keep this window shared and check your connection — your admin is alerted if captures stop.`,
+        }))
+      }
+    }
+
     try {
       const video  = videoRef.current
       const canvas = canvasRef.current
       const u      = userRef.current
 
-      canvas.width  = video.videoWidth  || 1280
-      canvas.height = video.videoHeight || 720
-      canvas.getContext('2d')?.drawImage(video, 0, 0)
+      const sourceWidth  = video.videoWidth  || 1280
+      const sourceHeight = video.videoHeight || 720
+      const scale = Math.min(1, MAX_CAPTURE_WIDTH / sourceWidth)
+      canvas.width  = Math.round(sourceWidth * scale)
+      canvas.height = Math.round(sourceHeight * scale)
+      canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
 
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.7)
-      const base64  = dataUrl.split(',')[1]
-      if (!base64) return
-
-      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
-      const blob  = new Blob([bytes], { type: 'image/jpeg' })
-      const path  = `${u.id}/${Date.now()}.jpg`
+      const blob = await toJpeg(canvas)
+      if (!blob) { fail('could not read the shared window'); return }
+      const path = `${u.id}/${Date.now()}.jpg`
 
       const { error: uploadErr } = await supabase.storage
         .from('screenshots')
         .upload(path, blob, { contentType: 'image/jpeg', upsert: false })
-
-      if (uploadErr) {
-        console.warn('[capture] upload error:', uploadErr.message)
-        return
-      }
+      if (uploadErr) { fail(uploadErr.message); return }
 
       const { data: signed, error: signErr } = await supabase.storage
         .from('screenshots')
         .createSignedUrl(path, 60 * 60 * 24 * 30)
-
-      if (signErr || !signed?.signedUrl) {
-        console.warn('[capture] signed URL error:', signErr?.message)
-        return
-      }
+      if (signErr || !signed?.signedUrl) { fail(signErr?.message ?? 'no link returned'); return }
 
       const { error: insertErr } = await supabase.from('screenshots').insert({
         user_id:   u.id,
@@ -83,11 +96,12 @@ export function useScreenCapture(onForcedClockOut: () => void) {
         timestamp: new Date().toISOString(),
         date:      todayInTz(timezoneRef.current),
       })
+      if (insertErr) { fail(insertErr.message); return }
 
-      if (insertErr) console.warn('[capture] insert error:', insertErr.message)
-
+      failuresRef.current = 0
+      setState(prev => (prev.error ? { ...prev, error: null } : prev))
     } catch (err) {
-      console.error('[capture] unexpected error:', err)
+      fail(err instanceof Error ? err.message : 'unexpected error')
     } finally {
       busyRef.current = false
       // Always advance the schedule — the only place the chain is set
@@ -151,6 +165,7 @@ export function useScreenCapture(onForcedClockOut: () => void) {
       }
 
       streamRef.current = stream
+      failuresRef.current = 0
 
       if (!videoRef.current) {
         videoRef.current = document.createElement('video')

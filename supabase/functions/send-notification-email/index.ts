@@ -3,7 +3,7 @@
 // never by browsers. Deployed --no-verify-jwt; the shared secret header is
 // the auth boundary.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { sendProjectNotificationEmail } from '../_shared/projectEmails.ts'
+import { sendProjectNotificationEmail, sendAlertEmail } from '../_shared/projectEmails.ts'
 
 const SUBJECTS: Record<string, (project: string) => string> = {
   project_added:         p => `You've been added to the project "${p}" on DIGITRACKER`,
@@ -52,6 +52,17 @@ Deno.serve(async (req) => {
   }
   const row = n as { type: string; message: string; project_id: string | null;
     users: { name: string; email: string } | null; projects: { name: string } | null } | null
+  if (row?.users && row.type === 'screen_capture_missing') {
+    const result = await sendAlertEmail(admin, {
+      toEmail: row.users.email,
+      memberName: row.users.name,
+      subject: 'DIGITRACKER alert: screen capture is not running',
+      message: row.message,
+    })
+    if (!result.sent) console.error(`send-notification-email ${notificationId}: ${result.error}`)
+    return json(result)
+  }
+
   if (!row?.users || !row.project_id || !row.projects) return json({ error: 'Notification not found or not project-scoped' }, 404)
 
   const subjectFor = SUBJECTS[row.type]

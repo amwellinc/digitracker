@@ -159,7 +159,12 @@ export function StatCards({
             Browser window capture active
           </p>
         )}
-        {!isCapturing && (
+        {!isCapturing && isWorking && (
+          <p className="text-xs font-medium text-pink-700 mt-3">
+            Screen capture is off — resume sharing your browser window to keep working.
+          </p>
+        )}
+        {!isCapturing && !isWorking && (
           <p className="text-xs text-gray-400 mt-3">
             Clock in by sharing a browser window, not a tab or your entire screen.
           </p>

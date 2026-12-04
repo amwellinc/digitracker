@@ -3,6 +3,7 @@ import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
 import { ClockProvider, useClockContext } from '@/features/time-tracking/ClockContext'
+import { CaptureResumeBanner } from '@/features/time-tracking/CaptureResumeBanner'
 import { useReportsAccess } from '@/hooks/useReportsAccess'
 import { useDataAgentAccess } from '@/hooks/useDataAgentAccess'
 import { useSubAccountBranding } from '@/hooks/useSubAccountBranding'
@@ -57,7 +58,7 @@ function ClockStatusBadge() {
 
 function LayoutInner() {
   const { user, isSuperAdmin, visitingAccount, exitVisit, viewAsUser, exitViewAs, signOut } = useAuth()
-  const { activeLog } = useClockContext()
+  const { activeLog, captureResumeRequired, captureResumeDeadline, handleResumeCapture } = useClockContext()
   const navigate = useNavigate()
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -402,6 +403,11 @@ function LayoutInner() {
 
         <main className="flex-1 overflow-y-auto">
           <div className="p-4 sm:p-6">
+            <CaptureResumeBanner
+              required={captureResumeRequired}
+              deadline={captureResumeDeadline}
+              onResume={() => void handleResumeCapture()}
+            />
             <Outlet />
           </div>
         </main>
