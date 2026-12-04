@@ -21,7 +21,7 @@ export function ThankYouPage() {
         </div>
         <h1 className="font-heading text-2xl font-extrabold text-slate-900 mb-2">You're all set!</h1>
         <p className="text-sm text-slate-500 leading-relaxed">
-          Your DIGITRACKER workspace is ready. We've emailed an invite link to activate your
+          Payment received — your DIGITRACKER workspace is ready. We're emailing an invite link to activate your
           account and set your password — check your inbox to get started.
         </p>
 

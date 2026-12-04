@@ -11,6 +11,12 @@
 // Session and hand the URL back for the browser to redirect to. Free plans
 // skip Stripe entirely and are active immediately.
 //
+// PAID PLANS: every row is created as 'pending_payment' (locked out by RLS)
+// and NO invite is sent here. A tester skipped Stripe Checkout and still got
+// a working account, because the account was active and the invite emailed
+// before payment. stripe-webhook now activates the account and sends the
+// invite only after checkout.session.completed (see _shared/paidSignup.ts).
+//
 // A prior version of this function had the customer set a password
 // directly on the signup form and created the Auth account immediately
 // with email_confirm:true — no invite step, and the only confirmation was
@@ -39,6 +45,7 @@ import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { sendInviteAndInvoiceEmail } from '../_shared/inviteEmail.ts'
 import { toStripeAmount } from '../_shared/stripeAmount.ts'
+import { PENDING_PAYMENT, deletePendingSignup } from '../_shared/paidSignup.ts'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -105,8 +112,15 @@ Deno.serve(async (req) => {
 
   // Email must be globally unique — a pre-check gives a clearer message
   // than an auth error surfaced deep in the generateLink call.
-  const { data: existing } = await admin.from('users').select('id').ilike('email', adminEmail).maybeSingle()
-  if (existing) return json({ error: 'An account with this email already exists. Try signing in instead.' }, 409)
+  const { data: existing } = await admin
+    .from('users').select('id, status, sub_account').ilike('email', adminEmail).maybeSingle()
+  if (existing && existing.status === PENDING_PAYMENT) {
+    // An earlier sign-up never finished paying — clear it so they can retry.
+    const cleanupErr = await deletePendingSignup(admin, existing.sub_account)
+    if (cleanupErr) return json({ error: cleanupErr }, 500)
+  } else if (existing) {
+    return json({ error: 'An account with this email already exists. Try signing in instead.' }, 409)
+  }
 
   const { data: planCfg } = await admin
     .from('plan_configs')
@@ -138,7 +152,9 @@ Deno.serve(async (req) => {
   }
 
   const trialDays: number = plan !== 'free' ? (stripeSettings?.trial_days ?? 0) : 0
-  const initialStatus = plan === 'free' ? 'active' : (trialDays > 0 ? 'trialing' : 'active')
+  // Paid plans stay locked until stripe-webhook confirms the checkout.
+  const isPaid = plan !== 'free'
+  const initialStatus = isPaid ? PENDING_PAYMENT : 'active'
   const nowIso = new Date().toISOString()
   const trialStartsAt = trialDays > 0 ? nowIso : null
   const trialEndsAt = trialDays > 0 ? new Date(Date.now() + trialDays * 86_400_000).toISOString() : null
@@ -207,6 +223,7 @@ Deno.serve(async (req) => {
     reporting_time_in: '09:00',
     reporting_time_out: '18:00',
     country:           country ?? 'SG',
+    status:            isPaid ? PENDING_PAYMENT : 'active',
   })
   if (userErr) return await rollback(userErr.message)
 
@@ -220,54 +237,54 @@ Deno.serve(async (req) => {
   })
   if (subscriptionErr) return await rollback(subscriptionErr.message)
 
-  const priceForEmail = plan === 'free'
-    ? 'Free'
-    : `${currencyCode} ${selectedPrice.toFixed(2)} / ${billingCycle === 'annual' ? 'year' : 'month'}`
+  async function sendFreeInviteAndNotify(): Promise<void> {
+    const priceForEmail = 'Free'
 
-  const primary = await sendInviteAndInvoiceEmail(admin, {
-    companyName, adminName: adminName || companyName, adminEmail,
-    planName: planCfg.name, priceForEmail,
-    trialStartsAt, trialEndsAt,
-    inviteLink,
-  })
+    const primary = await sendInviteAndInvoiceEmail(admin, {
+      companyName, adminName: adminName || companyName, adminEmail,
+      planName: planCfg.name, priceForEmail,
+      trialStartsAt, trialEndsAt,
+      inviteLink,
+    })
 
-  // Our branded email is the primary channel; if it didn't go out (SMTP not
-  // configured or failed), fall back to Supabase's own default invite email
-  // so the customer is never left with zero way to activate their account.
-  // The fallback's own outcome is captured too, not discarded — if BOTH
-  // channels fail, that has to be visible somewhere, not silent.
-  let fallbackError: string | null = null
-  if (!primary.sent) {
-    const { error: fallbackErr } = await admin.auth.admin.inviteUserByEmail(adminEmail, { redirectTo })
-    fallbackError = fallbackErr?.message ?? null
-  }
-  const emailDelivered = primary.sent || !fallbackError
+    // Our branded email is the primary channel; if it didn't go out (SMTP not
+    // configured or failed), fall back to Supabase's own default invite email
+    // so the customer is never left with zero way to activate their account.
+    // The fallback's own outcome is captured too, not discarded — if BOTH
+    // channels fail, that has to be visible somewhere, not silent.
+    let fallbackError: string | null = null
+    if (!primary.sent) {
+      const { error: fallbackErr } = await admin.auth.admin.inviteUserByEmail(adminEmail, { redirectTo })
+      fallbackError = fallbackErr?.message ?? null
+    }
+    const emailDelivered = primary.sent || !fallbackError
 
-  // ── Notify Super-Admins — in-app is guaranteed, email is best-effort ────
-  // Always includes the raw invite link and the failure reason(s) when
-  // delivery didn't succeed, so a Super-Admin can act immediately (forward
-  // the link manually, or use Settings > Subscriptions > Resend Invite)
-  // instead of the customer being silently stuck with an account they can't
-  // reach — exactly what happened before this was added.
-  const notifyMessage = emailDelivered
-    ? `New ${planCfg.name} plan signup: ${companyName} (${adminEmail}).`
-    : `New ${planCfg.name} plan signup: ${companyName} (${adminEmail}). ⚠️ Invite email failed to send ` +
-      `(${primary.error ?? 'unknown'}${fallbackError ? `; fallback also failed: ${fallbackError}` : ''}). ` +
-      `Invite link: ${inviteLink ?? 'unavailable'}`
+    // ── Notify Super-Admins — in-app is guaranteed, email is best-effort ────
+    // Always includes the raw invite link and the failure reason(s) when
+    // delivery didn't succeed, so a Super-Admin can act immediately (forward
+    // the link manually, or use Settings > Subscriptions > Resend Invite)
+    // instead of the customer being silently stuck with an account they can't
+    // reach — exactly what happened before this was added.
+    const notifyMessage = emailDelivered
+      ? `New ${planCfg.name} plan signup: ${companyName} (${adminEmail}).`
+      : `New ${planCfg.name} plan signup: ${companyName} (${adminEmail}). ⚠️ Invite email failed to send ` +
+        `(${primary.error ?? 'unknown'}${fallbackError ? `; fallback also failed: ${fallbackError}` : ''}). ` +
+        `Invite link: ${inviteLink ?? 'unavailable'}`
 
-  const { data: superAdmins, error: superAdminQueryError } = await admin
-    .from('users')
-    .select('id, email, name')
-    .eq('role', 'Super-Admin')
-    .eq('status', 'active')
+    const { data: superAdmins, error: superAdminQueryError } = await admin
+      .from('users')
+      .select('id, email, name')
+      .eq('role', 'Super-Admin')
+      .eq('status', 'active')
 
-  if (superAdminQueryError) {
-    console.error('provision-subscription: failed to load Super-Admins for notification', superAdminQueryError)
-  } else if (superAdmins && superAdmins.length > 0) {
-    const { error: notificationError } = await admin.from('notifications').insert(
-      superAdmins.map((s: { id: string }) => ({ user_id: s.id, type: 'new_subscription', message: notifyMessage, read: false }))
-    )
-    if (notificationError) console.error('provision-subscription: failed to notify Super-Admins', notificationError)
+    if (superAdminQueryError) {
+      console.error('provision-subscription: failed to load Super-Admins for notification', superAdminQueryError)
+    } else if (superAdmins && superAdmins.length > 0) {
+      const { error: notificationError } = await admin.from('notifications').insert(
+        superAdmins.map((s: { id: string }) => ({ user_id: s.id, type: 'new_subscription', message: notifyMessage, read: false }))
+      )
+      if (notificationError) console.error('provision-subscription: failed to notify Super-Admins', notificationError)
+    }
   }
 
   const responsePayload = {
@@ -279,8 +296,11 @@ Deno.serve(async (req) => {
     trialEndsAt,
   }
 
-  // ── Free plan: done, no payment step ─────────────────────────────────────
-  if (plan === 'free') {
+  // ── Free plan: invite now, no payment step ───────────────────────────────
+  // Paid plans get their invite from stripe-webhook (activatePaidSignup) only
+  // after Stripe confirms payment — never before.
+  if (!isPaid) {
+    await sendFreeInviteAndNotify()
     return json(responsePayload)
   }
 
@@ -300,6 +320,8 @@ Deno.serve(async (req) => {
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       customer: customer.id,
+      // Always take a card, even when a free trial means nothing is charged today.
+      payment_method_collection: 'always',
       client_reference_id: code,
       metadata: { sub_account: code, plan, billing_cycle: billingCycle },
       line_items: [{

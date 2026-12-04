@@ -109,6 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await supabase.auth.signOut()
     const blockedMessage = statusCheck === 'suspended'
       ? 'Your account has been suspended. Contact your Administrator for access.'
+      : statusCheck === 'pending_payment'
+      ? 'Payment for this workspace has not been completed. Please finish checkout to activate your account.'
       : undefined
     dispatch({ type: 'SIGNED_OUT', blockedMessage })
     return blockedMessage ? { outcome: 'blocked', message: blockedMessage } : { outcome: 'not_found' }

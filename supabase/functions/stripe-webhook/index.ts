@@ -8,6 +8,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { fromStripeAmount } from '../_shared/stripeAmount.ts'
+import { PENDING_PAYMENT, activatePaidSignup, deletePendingSignup, isCheckoutPaid } from '../_shared/paidSignup.ts'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -97,7 +98,13 @@ Deno.serve(async (req) => {
       .maybeSingle()
     if (planConfigError) return planConfigError.message
 
-    const status = subscription.status === 'trialing'
+    // A sign-up awaiting payment stays locked until Stripe reports the
+    // subscription as active/trialing (e.g. not while it is 'incomplete').
+    const isLive = subscription.status === 'trialing' || subscription.status === 'active'
+    const awaitingPayment = account.status === PENDING_PAYMENT && !isLive
+    const status = awaitingPayment
+      ? PENDING_PAYMENT
+      : subscription.status === 'trialing'
       ? 'trialing'
       : subscription.status === 'active'
       ? 'active'
@@ -115,7 +122,7 @@ Deno.serve(async (req) => {
     const { error: accountUpdateError } = await admin.from('sub_accounts')
       .update({
         stripe_customer_id: stripeCustomerId,
-        status: status === 'cancelled' ? 'cancelled' : 'active',
+        status: status === 'cancelled' || status === PENDING_PAYMENT ? status : 'active',
         ...(metadataPlan ? { plan, seats } : {}),
       })
       .eq('code', subAccountCode)
@@ -158,8 +165,10 @@ Deno.serve(async (req) => {
   }
 
   switch (event.type) {
-    case 'checkout.session.completed': {
+    case 'checkout.session.completed':
+    case 'checkout.session.async_payment_succeeded': {
       const session = event.data.object as Stripe.Checkout.Session
+      const paid = isCheckoutPaid(session)
       const subAccount = session.client_reference_id ?? null
       const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id ?? null
       const subscriptionId = typeof session.subscription === 'string'
@@ -171,11 +180,21 @@ Deno.serve(async (req) => {
           const stripeSubscription = await stripe.subscriptions.retrieve(subscriptionId)
           const syncError = await syncSubscription(stripeSubscription, subAccount)
           if (syncError) return json({ error: syncError }, 500)
-        } else {
+        } else if (paid) {
           const { error: accountUpdateError } = await admin.from('sub_accounts')
             .update({ stripe_customer_id: customerId, status: 'active' })
             .eq('code', subAccount)
           if (accountUpdateError) return json({ error: accountUpdateError.message }, 500)
+        }
+
+        // Unlock the account and send the invite — only once Stripe has the money
+        // (or, for a trial, a card on file).
+        if (paid) {
+          const activateError = await activatePaidSignup(admin, subAccount, {
+            amount: fromStripeAmount(session.amount_total, session.currency),
+            currency: session.currency,
+          })
+          if (activateError) return json({ error: activateError }, 500)
         }
       }
 
@@ -183,7 +202,7 @@ Deno.serve(async (req) => {
         sub_account: subAccount,
         stripe_customer_id: customerId,
         stripe_invoice_id: null,
-        status: 'succeeded',
+        status: paid ? 'succeeded' : 'pending',
         amount: fromStripeAmount(session.amount_total, session.currency),
         currency: session.currency,
       })
@@ -265,6 +284,32 @@ Deno.serve(async (req) => {
         status: 'succeeded',
         amount: null,
         currency: null,
+      })
+      if (transactionError) return json({ error: transactionError }, 500)
+      break
+    }
+
+    case 'checkout.session.expired':
+    case 'checkout.session.async_payment_failed': {
+      // Abandoned or failed checkout: remove the locked sign-up so the email
+      // can be used again. Never touches an account that was activated.
+      const session = event.data.object as Stripe.Checkout.Session
+      const subAccount = session.client_reference_id ?? null
+      const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id ?? null
+      if (subAccount) {
+        const cleanupError = await deletePendingSignup(admin, subAccount)
+        if (cleanupError) return json({ error: cleanupError }, 500)
+      }
+      // The pending sub-account may have just been deleted, so don't FK to it;
+      // the code is still in raw_event (client_reference_id).
+      const transactionError = await recordTransaction({
+        sub_account: null,
+        stripe_customer_id: customerId,
+        stripe_invoice_id: null,
+        status: 'failed',
+        amount: fromStripeAmount(session.amount_total, session.currency),
+        currency: session.currency,
+        failure_reason: event.type === 'checkout.session.expired' ? 'Checkout abandoned' : 'Payment failed',
       })
       if (transactionError) return json({ error: transactionError }, 500)
       break

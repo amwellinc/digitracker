@@ -197,7 +197,7 @@ export function SubscribePage() {
 
         {cancelled && (
           <div className="max-w-lg mx-auto mb-6 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-700 text-center">
-            Checkout was cancelled — no charge was made. Pick up where you left off below.
+            Checkout was cancelled — no charge was made and your workspace was not activated. Pick up where you left off below.
           </div>
         )}
 
