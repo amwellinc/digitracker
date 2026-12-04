@@ -39,7 +39,7 @@ describe('paid sign-up requires payment', () => {
 
   it('activates and invites only after Stripe confirms payment', () => {
     expect(webhook).toContain('const paid = isCheckoutPaid(session)')
-    expect(webhook).toMatch(/if \(paid\) \{\s+const activateError = await activatePaidSignup/)
+    expect(webhook).toMatch(/if \(paid\) \{\s+const payment = await paymentDetails\(session, stripeSubscription\)\s+const activation = await activatePaidSignup/)
     expect(webhook).toContain("case 'checkout.session.async_payment_succeeded'")
   })
 
@@ -47,5 +47,26 @@ describe('paid sign-up requires payment', () => {
     expect(webhook).toContain("case 'checkout.session.expired'")
     expect(webhook).toContain("case 'checkout.session.async_payment_failed'")
     expect(webhook).toContain('deletePendingSignup(admin, subAccount)')
+  })
+
+  it('replies to Stripe before sending emails so deliveries never time out', () => {
+    const recorded = webhook.indexOf("if (transactionError) return json({ error: transactionError }, 500)\n      if (followUp) runInBackground(followUp)")
+    expect(recorded).toBeGreaterThan(-1)
+    expect(webhook).toContain('EdgeRuntime.waitUntil(promise)')
+  })
+
+  it('emails a receipt for upgrades and tags each checkout flow', () => {
+    const checkout = read('supabase/functions/create-checkout/index.ts')
+    expect(webhook).toContain("session.metadata?.flow === 'upgrade'")
+    expect(webhook).toContain('sendUpgradeReceipt(admin, subAccount, payment)')
+    expect(checkout).toContain("flow: 'upgrade'")
+    expect(provision).toContain("flow: 'signup'")
+  })
+
+  it('replaces a stored Stripe customer that this Stripe account does not know', () => {
+    const checkout = read('supabase/functions/create-checkout/index.ts')
+    expect(checkout).toContain('!(await customerIsUsable(stripe, customerId))')
+    expect(checkout).toContain("if (code === 'resource_missing') return false")
+    expect(checkout).toContain('settings?tab=subscription&checkout=success')
   })
 })

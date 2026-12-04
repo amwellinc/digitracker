@@ -64,7 +64,7 @@ Deno.serve(async req => {
       .select('id, name, price_monthly, price_annual, max_seats')
       .eq('id', body.plan).eq('is_active', true).maybeSingle(),
     admin.from('stripe_settings')
-      .select('stripe_secret_key, default_billing_cycle, success_url, cancel_url')
+      .select('stripe_secret_key, default_billing_cycle')
       .limit(1).maybeSingle(),
   ])
   const queryError = accountError ?? subscriptionError ?? planError ?? settingsError
@@ -102,6 +102,13 @@ Deno.serve(async req => {
   const stripe = new Stripe(settings.stripe_secret_key, { apiVersion: '2024-06-20' })
   let customerId = account.stripe_customer_id as string | null
   try {
+    // A stored customer may belong to a different Stripe account (e.g. keys
+    // were switched) or have been deleted; Stripe then rejects the checkout
+    // with "No such customer". Verify it and start fresh if it's unusable.
+    if (customerId && !(await customerIsUsable(stripe, customerId))) {
+      console.warn(`create-checkout: stored customer for ${account.code} is not in this Stripe account; creating a new one`)
+      customerId = null
+    }
     if (!customerId) {
       const customer = await stripe.customers.create({
         email: account.admin_email || authUser.email,
@@ -117,7 +124,7 @@ Deno.serve(async req => {
     }
 
     const appUrl = Deno.env.get('APP_URL') || 'https://digitracker-app.digi5y.co'
-    const metadata = { sub_account: account.code, plan: plan.id, billing_cycle: billingCycle }
+    const metadata = { sub_account: account.code, plan: plan.id, billing_cycle: billingCycle, flow: 'upgrade' }
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       customer: customerId,
@@ -132,13 +139,28 @@ Deno.serve(async req => {
         },
         quantity: 1,
       }],
+      payment_method_collection: 'always',
       subscription_data: { metadata },
-      success_url: settings.success_url || `${appUrl}/#/settings?tab=subscription&checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: settings.cancel_url || `${appUrl}/#/settings?tab=subscription&checkout=cancelled`,
+      // Always return to the Subscription tab so the customer sees the
+      // confirmation (the generic success_url setting opened Profile).
+      success_url: `${appUrl}/#/settings?tab=subscription&checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${appUrl}/#/settings?tab=subscription&checkout=cancelled`,
     })
     if (!session.url) return json({ error: 'Stripe did not return a checkout URL.' }, 502)
     return json({ url: session.url })
   } catch (error) {
+    console.error('create-checkout: Stripe checkout failed', error)
     return json({ error: error instanceof Error ? error.message : 'Failed to start Stripe checkout.' }, 502)
   }
 })
+
+async function customerIsUsable(stripe: Stripe, customerId: string): Promise<boolean> {
+  try {
+    const customer = await stripe.customers.retrieve(customerId)
+    return !('deleted' in customer && customer.deleted)
+  } catch (err) {
+    const code = (err as { code?: string }).code
+    if (code === 'resource_missing') return false
+    throw err
+  }
+}

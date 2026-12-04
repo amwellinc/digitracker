@@ -323,7 +323,7 @@ Deno.serve(async (req) => {
       // Always take a card, even when a free trial means nothing is charged today.
       payment_method_collection: 'always',
       client_reference_id: code,
-      metadata: { sub_account: code, plan, billing_cycle: billingCycle },
+      metadata: { sub_account: code, plan, billing_cycle: billingCycle, flow: 'signup' },
       line_items: [{
         price_data: {
           currency: currencyCode.toLowerCase(),

@@ -8,7 +8,20 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { fromStripeAmount } from '../_shared/stripeAmount.ts'
-import { PENDING_PAYMENT, activatePaidSignup, deletePendingSignup, isCheckoutPaid } from '../_shared/paidSignup.ts'
+import {
+  PENDING_PAYMENT, activatePaidSignup, deletePendingSignup, isCheckoutPaid, sendUpgradeReceipt,
+  type PaymentDetails,
+} from '../_shared/paidSignup.ts'
+
+// Supabase Edge Runtime: keeps the worker alive for work started after the
+// response is sent. Stripe gives up (and marks the delivery failed) if the
+// reply is slow, so emails must never block the 200.
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
+
+function runInBackground(task: () => Promise<void>): void {
+  const promise = task().catch(err => console.error('stripe-webhook: background task failed', err))
+  if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(promise)
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -140,6 +153,34 @@ Deno.serve(async (req) => {
     return subscriptionUpdateError?.message ?? null
   }
 
+  async function paymentDetails(
+    session: Stripe.Checkout.Session,
+    subscription: Stripe.Subscription | null,
+  ): Promise<PaymentDetails> {
+    const cycle = session.metadata?.billing_cycle === 'annual' ? 'annual' : 'monthly'
+    const nextUnix = subscription?.trial_end ?? subscription?.current_period_end ?? null
+    let receiptUrl: string | null = null
+    let receiptNumber: string | null = null
+    const invoiceId = typeof session.invoice === 'string' ? session.invoice : session.invoice?.id ?? null
+    if (invoiceId) {
+      try {
+        const invoice = await stripe.invoices.retrieve(invoiceId)
+        receiptUrl = invoice.hosted_invoice_url ?? null
+        receiptNumber = invoice.number ?? null
+      } catch (err) {
+        console.error('stripe-webhook: could not load invoice for receipt', err)
+      }
+    }
+    return {
+      amount: fromStripeAmount(session.amount_total, session.currency),
+      currency: session.currency,
+      billingCycle: cycle,
+      nextBillingDate: nextUnix ? new Date(nextUnix * 1000).toISOString() : null,
+      receiptUrl,
+      receiptNumber,
+    }
+  }
+
   async function recordTransaction(row: {
     sub_account: string | null
     stripe_customer_id: string | null
@@ -175,9 +216,11 @@ Deno.serve(async (req) => {
         ? session.subscription
         : session.subscription?.id ?? null
 
+      let followUp: (() => Promise<void>) | null = null
       if (subAccount && customerId) {
+        let stripeSubscription: Stripe.Subscription | null = null
         if (subscriptionId) {
-          const stripeSubscription = await stripe.subscriptions.retrieve(subscriptionId)
+          stripeSubscription = await stripe.subscriptions.retrieve(subscriptionId)
           const syncError = await syncSubscription(stripeSubscription, subAccount)
           if (syncError) return json({ error: syncError }, 500)
         } else if (paid) {
@@ -190,11 +233,15 @@ Deno.serve(async (req) => {
         // Unlock the account and send the invite — only once Stripe has the money
         // (or, for a trial, a card on file).
         if (paid) {
-          const activateError = await activatePaidSignup(admin, subAccount, {
-            amount: fromStripeAmount(session.amount_total, session.currency),
-            currency: session.currency,
-          })
-          if (activateError) return json({ error: activateError }, 500)
+          const payment = await paymentDetails(session, stripeSubscription)
+          const activation = await activatePaidSignup(admin, subAccount, payment)
+          if (activation.error) return json({ error: activation.error }, 500)
+          // New sign-up -> welcome + receipt (from activation). Existing
+          // workspace paying for a plan (upgrade) -> receipt only.
+          followUp = activation.followUp
+            ?? (session.metadata?.flow === 'upgrade'
+              ? () => sendUpgradeReceipt(admin, subAccount, payment)
+              : null)
         }
       }
 
@@ -207,6 +254,7 @@ Deno.serve(async (req) => {
         currency: session.currency,
       })
       if (transactionError) return json({ error: transactionError }, 500)
+      if (followUp) runInBackground(followUp)
       break
     }
 

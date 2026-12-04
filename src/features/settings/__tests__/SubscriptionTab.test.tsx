@@ -101,4 +101,29 @@ describe('SubscriptionTab billing actions', () => {
       })
     })
   })
+
+  it('shows the real reason when a free-plan upgrade cannot start checkout', async () => {
+    mocked.subscription = { ...mocked.subscription, plan: 'free', seats: 3 }
+    mocked.invoke.mockResolvedValue({
+      data: null,
+      error: {
+        message: 'Edge Function returned a non-2xx status code',
+        context: new Response(JSON.stringify({ error: 'Online payment is not configured.' }), { status: 503 }),
+      },
+    })
+    render(<SubscriptionTab />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade →' }))
+
+    expect(await screen.findByText('Online payment is not configured.')).toBeInTheDocument()
+    expect(screen.queryByText(/non-2xx/i)).not.toBeInTheDocument()
+  })
+
+  it('confirms the payment when Stripe returns to the Subscription tab', async () => {
+    window.location.hash = '#/settings?tab=subscription&checkout=success'
+    render(<SubscriptionTab />)
+
+    expect(await screen.findByText('Payment received — thank you!')).toBeInTheDocument()
+    window.location.hash = ''
+  })
 })

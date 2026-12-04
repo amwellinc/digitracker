@@ -3,6 +3,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
 import type { Subscription } from '@/types'
 import { PLAN_LABELS } from '@/lib/constants'
+import { readFunctionError } from '@/lib/functionError'
 
 interface PlanConfig {
   id: string
@@ -25,6 +26,15 @@ type BillingCycle = 'monthly' | 'annual'
 
 const PLAN_ORDER: Record<string, number> = { free: 0, basic: 1, business: 2, professional: 3 }
 
+type CheckoutOutcome = 'success' | 'cancelled' | null
+
+// Stripe returns here with ?checkout=success|cancelled in the hash route.
+function readCheckoutOutcome(): CheckoutOutcome {
+  const query = window.location.hash.split('?')[1] ?? ''
+  const value = new URLSearchParams(query).get('checkout')
+  return value === 'success' || value === 'cancelled' ? value : null
+}
+
 export function SubscriptionTab() {
   const { user } = useAuth()
   const [sub, setSub] = useState<Subscription | null>(null)
@@ -40,6 +50,7 @@ export function SubscriptionTab() {
   const [checkoutLoading, setCheckoutLoading] = useState<string | null>(null)
   const [portalLoading, setPortalLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [checkoutOutcome] = useState<CheckoutOutcome>(readCheckoutOutcome)
 
   useEffect(() => {
     if (!user) return
@@ -85,7 +96,7 @@ export function SubscriptionTab() {
       const { data, error: fnErr } = await supabase.functions.invoke('create-checkout', {
         body: { plan: plan.id, billingCycle },
       })
-      if (fnErr) throw new Error(fnErr.message)
+      if (fnErr) throw new Error(await readFunctionError(fnErr))
       if (!data?.url) throw new Error(data?.error ?? 'Checkout could not be started.')
       window.location.href = data.url as string
     } catch (checkoutError) {
@@ -103,7 +114,7 @@ export function SubscriptionTab() {
       const { data, error: fnErr } = await supabase.functions.invoke('create-portal', {
         body: { sub_account: user.sub_account },
       })
-      if (fnErr) throw new Error(fnErr.message)
+      if (fnErr) throw new Error(await readFunctionError(fnErr))
       if (!data?.url) throw new Error(data?.error ?? 'Billing portal could not be opened.')
       window.location.href = data.url as string
     } catch (portalError) {
@@ -214,6 +225,17 @@ export function SubscriptionTab() {
         )}
       </div>
 
+      {checkoutOutcome === 'success' && (
+        <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-6 text-sm text-emerald-800">
+          <p className="font-semibold">Payment received — thank you!</p>
+          <p className="mt-1">Your new plan is being activated and a payment receipt has been emailed to the workspace Admin. If the plan below hasn't changed yet, refresh this page in a minute.</p>
+        </div>
+      )}
+      {checkoutOutcome === 'cancelled' && (
+        <div role="status" className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 text-sm text-amber-800">
+          Checkout was cancelled — you have not been charged and your plan has not changed.
+        </div>
+      )}
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-6 text-sm text-red-700">{error}</div>
       )}
