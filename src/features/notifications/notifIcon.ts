@@ -16,6 +16,12 @@ export function notifIcon(type: string): string {
     case 'project_task_status':   return '🔄'
     case 'data_agent_added':      return '🧭'
     case 'screen_capture_missing': return '🚨'
+    case 'shift_published': return '🗓'
+    case 'shift_reminder': return '⏰'
+    case 'shift_late': return '⏱'
+    case 'shift_no_show': return '🚫'
+    case 'shift_request': return '🔁'
+    case 'shift_request_decided': return '✅'
     default:                      return '🔔'
   }
 }

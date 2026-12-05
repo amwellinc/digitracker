@@ -16,6 +16,7 @@ const STAFF_NAV = [
     children: [{ to: '/screenshots', label: 'Screenshots', icon: '📸' }] },
   { to: '/timesheets', end: false, label: 'My Timesheet',    icon: '🧾' },
   { to: '/calendar',   end: false, label: 'Calendar',         icon: '📅' },
+  { to: '/roster',     end: false, label: 'Roster',           icon: '🗓' },
   { to: '/leave',      end: false, label: 'Leave & Time Off', icon: '📋' },
   { to: '/tasks',      end: false, label: 'Tasks',            icon: '✅' },
   { to: '/documents',  end: false, label: 'HR Documents',     icon: '📁' },

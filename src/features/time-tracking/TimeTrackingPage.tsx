@@ -14,6 +14,7 @@ function isoDate(d: Date): string {
 import { useClockContext } from './ClockContext'
 import type { Screenshot } from '@/types'
 import { StatCards } from './StatCards'
+import { TodayShiftCard } from '@/features/roster/TodayShiftCard'
 import { TeamAvatarRow } from './TeamAvatarRow'
 import { MessageBoard } from '@/features/message-board/MessageBoard'
 import { notifIcon } from '@/features/notifications/notifIcon'
@@ -228,6 +229,8 @@ export function TimeTrackingPage() {
         <h2 className="text-2xl font-bold text-gray-900 mt-0.5">Your Workday</h2>
         <p className="text-sm text-gray-500 mt-1">Manage your shift, breaks, and hours worked today.</p>
       </div>
+
+      {user && <TodayShiftCard userId={user.id} timezone={timezone} today={todayInTz(timezone)} />}
 
       {todayHoliday && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-4 flex items-start gap-3">

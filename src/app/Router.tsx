@@ -29,6 +29,9 @@ const TimeReviewPage = lazy(() =>
 const ActivityPage = lazy(() =>
   import('@/features/activity/ActivityPage').then(m => ({ default: m.ActivityPage }))
 )
+const RosterPage = lazy(() =>
+  import('@/features/roster/RosterPage').then(m => ({ default: m.RosterPage }))
+)
 const BusinessDashboardPage = lazy(() =>
   import('@/features/dashboard/BusinessDashboardPage').then(m => ({ default: m.BusinessDashboardPage }))
 )
@@ -176,6 +179,14 @@ export function AppRouter() {
                   <TimeReviewPage />
                 </Suspense>
               </AuthGuard>
+            }
+          />
+          <Route
+            path="roster"
+            element={
+              <Suspense fallback={<Spinner />}>
+                <RosterPage />
+              </Suspense>
             }
           />
           <Route
