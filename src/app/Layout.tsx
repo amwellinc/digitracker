@@ -4,6 +4,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
 import { ClockProvider, useClockContext } from '@/features/time-tracking/ClockContext'
 import { CaptureResumeBanner } from '@/features/time-tracking/CaptureResumeBanner'
+import { ActivityTracker } from '@/features/activity/ActivityTracker'
 import { useReportsAccess } from '@/hooks/useReportsAccess'
 import { useDataAgentAccess } from '@/hooks/useDataAgentAccess'
 import { useSubAccountBranding } from '@/hooks/useSubAccountBranding'
@@ -21,6 +22,7 @@ const STAFF_NAV = [
   { to: '/kpis',       end: false, label: 'KPIs',             icon: '📊' },
 ]
 
+const ACTIVITY_NAV_ITEM = { to: '/activity', end: false, label: 'Activity', icon: '⚡', children: [] as { to: string; label: string; icon: string }[] }
 const REPORTS_NAV_ITEM = { to: '/reports', end: false, label: 'Reports', icon: '📈', children: [] as { to: string; label: string; icon: string }[] }
 const BUSINESS_NAV = [
   { to: '/business',    end: true,  label: 'Business Overview', icon: '🏢', children: [] },
@@ -85,6 +87,7 @@ function LayoutInner() {
     ? SUPER_ADMIN_NAV
     : [
         ...(user?.role === 'Admin' ? BUSINESS_NAV : []),
+        ...(user?.role === 'Admin' || user?.role === 'Manager' ? [ACTIVITY_NAV_ITEM] : []),
         ...(canViewReports ? [...STAFF_NAV, REPORTS_NAV_ITEM] : STAFF_NAV),
         ...PROJECT_NAV_ITEMS,
         ...DATA_AGENT_NAV_ITEM,
@@ -408,6 +411,8 @@ function LayoutInner() {
               deadline={captureResumeDeadline}
               onResume={() => void handleResumeCapture()}
             />
+            {/* Only for the signed-in employee's own session, never while impersonating. */}
+            {!isSuperAdminView && !isViewingAs && <ActivityTracker />}
             <Outlet />
           </div>
         </main>

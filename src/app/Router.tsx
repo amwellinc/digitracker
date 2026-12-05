@@ -26,6 +26,9 @@ const TimesheetPage = lazy(() =>
 const TimeReviewPage = lazy(() =>
   import('@/features/time-tracking/TimeReviewPage').then(m => ({ default: m.TimeReviewPage }))
 )
+const ActivityPage = lazy(() =>
+  import('@/features/activity/ActivityPage').then(m => ({ default: m.ActivityPage }))
+)
 const BusinessDashboardPage = lazy(() =>
   import('@/features/dashboard/BusinessDashboardPage').then(m => ({ default: m.BusinessDashboardPage }))
 )
@@ -171,6 +174,16 @@ export function AppRouter() {
               <AuthGuard allowedRoles={['Admin']}>
                 <Suspense fallback={<Spinner />}>
                   <TimeReviewPage />
+                </Suspense>
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="activity"
+            element={
+              <AuthGuard allowedRoles={['Admin', 'Manager']}>
+                <Suspense fallback={<Spinner />}>
+                  <ActivityPage />
                 </Suspense>
               </AuthGuard>
             }
