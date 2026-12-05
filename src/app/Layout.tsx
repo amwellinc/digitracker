@@ -10,6 +10,7 @@ import { useDataAgentAccess } from '@/hooks/useDataAgentAccess'
 import { useSubAccountBranding } from '@/hooks/useSubAccountBranding'
 import { useProjectMemberships } from '@/hooks/useProjectMemberships'
 import { NotificationsBell } from '@/features/notifications/NotificationsBell'
+import { GuideMenu } from '@/features/guide/GuideMenu'
 
 const STAFF_NAV = [
   { to: '/',           end: true,  label: 'Time Tracking',   icon: '⏱',
@@ -400,6 +401,7 @@ function LayoutInner() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+            <GuideMenu />
             <NotificationsBell />
             <ClockStatusBadge />
           </div>
