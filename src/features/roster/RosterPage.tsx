@@ -10,6 +10,8 @@ import {
 import { ShiftEditor, type RosterPerson } from './ShiftEditor'
 import { ShiftActionDialog } from './ShiftActionDialog'
 import { ShiftRequestsPanel, type ShiftRequest } from './ShiftRequestsPanel'
+import { UpgradeNotice } from '@/components/UpgradeNotice'
+import { useWorkspacePlan } from '@/lib/planFeatures'
 
 interface Person extends RosterPerson { manager_id: string | null }
 type EditorState = { shift: Shift | null; date: string; userId: string | null } | null
@@ -23,7 +25,12 @@ function dayLabel(date: string): string {
 export function RosterPage() {
   const { user } = useAuth()
   const timezone = useSubAccountTimezone()
-  const isManager = user?.role === 'Admin' || user?.role === 'Manager'
+  const { has, loading: planLoading } = useWorkspacePlan()
+  const rosterOn = has('roster')
+  const isLead = user?.role === 'Admin' || user?.role === 'Manager'
+  // On plans without rostering the published roster stays readable, but
+  // nobody can plan shifts or send requests.
+  const isManager = isLead && rosterOn
   const [week, setWeek] = useState(() => weekStart(todayInTz(timezone)))
   const [people, setPeople] = useState<Person[]>([])
   const [shifts, setShifts] = useState<Shift[]>([])
@@ -85,7 +92,7 @@ export function RosterPage() {
 
   function openShift(s: Shift) {
     if (canEdit(s.user_id ?? OPEN_ROW)) setEditor({ shift: s, date: zonedParts(s.start_at, timezone).date, userId: s.user_id })
-    else if (s.status === 'published' && (s.user_id === null || s.user_id === user?.id) && s.start_at > new Date().toISOString()) setAction(s)
+    else if (rosterOn && s.status === 'published' && (s.user_id === null || s.user_id === user?.id) && s.start_at > new Date().toISOString()) setAction(s)
   }
 
   if (!user) return null
@@ -107,6 +114,11 @@ export function RosterPage() {
           <button type="button" onClick={() => setWeek(weekStart(todayInTz(timezone)))} className="rounded-lg px-3 py-2 text-sm text-violet-700 hover:bg-violet-50">This week</button>
         </nav>
       </header>
+
+      {isLead && !rosterOn && !planLoading && (
+        <UpgradeNotice feature="roster" compact
+          description="Plan shifts by the week, publish them to your team, and let staff pick up, drop or swap shifts." />
+      )}
 
       {isManager && (
         <div className="flex flex-wrap gap-2">

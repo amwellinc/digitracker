@@ -495,7 +495,7 @@ export function SubAccountDetailPanel({ account, onClose }: Props) {
                               className="input text-sm"
                             >
                               <option value="free">Free</option>
-                              <option value="basic">Standard</option>
+                              <option value="basic">Starter</option>
                               <option value="business">Business</option>
                               <option value="professional">Professional</option>
                             </select>

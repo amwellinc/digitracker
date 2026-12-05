@@ -5,6 +5,8 @@ import { useSubAccountTimezone } from '@/hooks/useSubAccountTimezone'
 import { todayInTz } from '@/lib/timezone'
 import { ActivityTimeline } from './ActivityTimeline'
 import { ActivitySettingsPanel } from './ActivitySettingsPanel'
+import { UpgradeNotice } from '@/components/UpgradeNotice'
+import { useWorkspacePlan } from '@/lib/planFeatures'
 import {
   activityBand, summarizeActivity,
   type IdleRow, type InsightRow, type IntervalRow, type LogRow, type PersonActivity,
@@ -97,6 +99,15 @@ export function ActivityPage() {
 
   const byId = useMemo(() => new Map(people.map(p => [p.id, p])), [people])
   const tracked = rows.filter(r => r.workedMinutes > 0)
+  const { has, loading: planLoading } = useWorkspacePlan()
+
+  if (!planLoading && !has('activity')) {
+    return (
+      <main className="max-w-3xl mx-auto">
+        <UpgradeNotice feature="activity" description="See each person’s active vs. idle time, a 5-minute timeline and their answers about time away from the keyboard." />
+      </main>
+    )
+  }
 
   return (
     <main className="max-w-6xl mx-auto space-y-6">

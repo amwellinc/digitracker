@@ -11,6 +11,7 @@ vi.mock('@/lib/supabase', () => ({
       select: () => ({ eq: () => ({ single: () => selectSingleMock() }) }),
       update: (patch: unknown) => ({ eq: (...args: unknown[]) => updateEqMock(patch, ...args) }),
     })),
+    rpc: vi.fn(() => Promise.resolve({ data: { plan: 'business', effective_plan: 'business', features: ['branding'], retention_days: 90, seats: 10 } })),
   },
 }))
 

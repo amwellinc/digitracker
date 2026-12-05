@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { PlanSeatsFeaturesEditor } from './PlanSeatsFeaturesEditor'
 import { supabase } from '@/lib/supabase'
 import { PLAN_LABELS } from '@/lib/constants'
 
@@ -372,6 +373,8 @@ export function PlansAndPricingTab() {
         <strong>Note:</strong> Price changes here update the display and billing records. Connect a Stripe integration to trigger live payment changes automatically.
       </div>
 
+      <PlanSeatsFeaturesEditor />
+
       {/* Multi-Currency Pricing Table */}
       <div className="mt-8">
         <div className="flex items-center justify-between mb-1">
@@ -396,7 +399,7 @@ export function PlansAndPricingTab() {
                   <th className="text-left px-4 py-3 font-medium text-gray-600 whitespace-nowrap">Country</th>
                   <th className="text-left px-4 py-3 font-medium text-gray-600 whitespace-nowrap">Currency</th>
                   <th className="text-right px-4 py-3 font-medium text-gray-600 whitespace-nowrap">
-                    <span className="text-blue-600">Standard</span><span className="text-gray-400 text-xs ml-1">/mo</span>
+                    <span className="text-blue-600">Starter</span><span className="text-gray-400 text-xs ml-1">/mo</span>
                   </th>
                   <th className="text-right px-4 py-3 font-medium text-gray-600 whitespace-nowrap">
                     <span className="text-violet-600">Business</span><span className="text-gray-400 text-xs ml-1">/mo</span>

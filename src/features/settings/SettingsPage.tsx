@@ -12,6 +12,7 @@ import { BankDetailsTab } from './BankDetailsTab'
 import { PayrollTab } from './PayrollTab'
 import { ArchiveTab } from './ArchiveTab'
 import { GHLIntegrationTab } from '@/features/ghl/GHLIntegrationTab'
+import { PlanGate } from '@/components/PlanGate'
 
 // Data Agent connection setup and team access both live inside Data Agent
 // itself now (folder list / folder page), not here — Admin-only project
@@ -108,11 +109,15 @@ export function SettingsPage() {
       {activeTab === 'appearance'   && <AppearanceTab />}
       {activeTab === 'security'     && <SecurityTab />}
       {activeTab === 'bank'         && <BankDetailsTab />}
-      {activeTab === 'payroll'      && <PayrollTab />}
+      {activeTab === 'payroll'      && (user?.role === 'Admin' || user?.role === 'Manager'
+        ? <PlanGate feature="payroll" description="Set salary structures, generate payroll, confirm payments and email payslips automatically."><PayrollTab /></PlanGate>
+        : <PayrollTab />)}
       {activeTab === 'users'        && isAdmin && <UsersTab />}
       {activeTab === 'departments'  && isAdmin && <DepartmentsTab />}
       {activeTab === 'subscription' && isAdmin && <SubscriptionTab />}
-      {activeTab === 'ghl'          && isAdmin && <GHLIntegrationTab />}
+      {activeTab === 'ghl'          && isAdmin && (
+        <PlanGate feature="crm" description="Sync contacts and events between DIGITRACKER and your DIGI5Y CRM."><GHLIntegrationTab /></PlanGate>
+      )}
       {activeTab === 'archive'      && isAdmin && <ArchiveTab />}
     </div>
   )

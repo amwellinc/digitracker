@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useWorkspacePlan } from '@/lib/planFeatures'
 
 interface Props {
   subAccount: string
@@ -17,6 +18,8 @@ export function ActivitySettingsPanel({ subAccount }: Props) {
   const [unproductive, setUnproductive] = useState('')
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const { has } = useWorkspacePlan()
+  const aiAllowed = has('ai_insights')
 
   useEffect(() => {
     void supabase.from('sub_accounts')
@@ -36,7 +39,7 @@ export function ActivitySettingsPanel({ subAccount }: Props) {
     setMessage(null)
     const { error } = await supabase.rpc('update_activity_settings', {
       p_idle_timeout_minutes: timeout,
-      p_ai_screenshot_insights: aiOn,
+      p_ai_screenshot_insights: aiOn && aiAllowed,
       p_productive_keywords: toList(productive),
       p_unproductive_keywords: toList(unproductive),
     })
@@ -57,10 +60,11 @@ export function ActivitySettingsPanel({ subAccount }: Props) {
       </div>
 
       <div className="mt-5 flex items-start gap-3">
-        <input id="ai-insights" type="checkbox" checked={aiOn} onChange={e => setAiOn(e.target.checked)}
+        <input id="ai-insights" type="checkbox" checked={aiOn && aiAllowed} disabled={!aiAllowed} onChange={e => setAiOn(e.target.checked)}
           className="mt-1 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500" />
         <label htmlFor="ai-insights" className="text-sm text-slate-700">
           <span className="font-semibold">AI app &amp; website insights</span>
+          {!aiAllowed && <span className="ml-2 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-700">Professional plan</span>}
           <span className="block text-slate-500">
             Each screenshot is sent to our AI provider (Anthropic) to label the app and website in use and whether it
             looks like work. Staff see a notice while this is on. Off by default — check your local privacy rules

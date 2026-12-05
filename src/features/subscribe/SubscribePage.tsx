@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { readFunctionError } from '@/lib/functionError'
 import { COUNTRY_OPTIONS } from '@/lib/constants'
 import { TIMEZONE_OPTIONS, DEFAULT_TIMEZONE } from '@/lib/timezone'
+import { MAX_SELF_SERVE_USERS, clampUsers, resolvePlanPrice, totalPrice } from '@/lib/seatPricing'
 
 interface PlanConfig {
   id: 'free' | 'basic' | 'business' | 'professional'
@@ -11,6 +12,9 @@ interface PlanConfig {
   price_monthly: number
   price_annual: number
   max_seats: number
+  included_users: number
+  extra_user_monthly: number
+  extra_user_annual: number
   features: string[]
   is_active: boolean
   sort_order: number
@@ -29,6 +33,8 @@ interface PlanCurrencyPrice {
   currency_code: string
   price_monthly: number
   price_annual: number
+  extra_user_monthly: number
+  extra_user_annual: number
 }
 
 const POPULAR_PLAN_ID = 'business'
@@ -47,6 +53,7 @@ function readPrefill(params: URLSearchParams) {
     email: EMAIL_PATTERN.test(email) ? email : '',
     plan: plan && PLAN_IDS.includes(plan) ? plan : POPULAR_PLAN_ID,
     cycle: (params.get('cycle') === 'annual' ? 'annual' : 'monthly') as BillingCycle,
+    users: clampUsers(Number(params.get('users') ?? 10)),
   }
 }
 
@@ -73,6 +80,7 @@ export function SubscribePage() {
   const [cycle, setCycle] = useState<BillingCycle>(prefill.cycle)
   const [currencyCode, setCurrencyCode] = useState('USD')
   const [selectedPlan, setSelectedPlan] = useState<PlanConfig['id']>(prefill.plan)
+  const [users, setUsers] = useState(prefill.users)
   const [form, setForm] = useState<FormState>({
     companyName: '', adminName: '', adminEmail: prefill.email, country: '', timezone: DEFAULT_TIMEZONE,
   })
@@ -86,7 +94,7 @@ export function SubscribePage() {
       const [{ data: planData }, { data: currData }, { data: priceData }, { data: trial }] = await Promise.all([
         supabase.from('plan_configs').select('*').eq('is_active', true).order('sort_order'),
         supabase.from('currencies').select('code, symbol, flag, is_active, sort_order').eq('is_active', true).order('sort_order'),
-        supabase.from('plan_currency_pricing').select('plan_id, currency_code, price_monthly, price_annual'),
+        supabase.from('plan_currency_pricing').select('plan_id, currency_code, price_monthly, price_annual, extra_user_monthly, extra_user_annual'),
         supabase.rpc('get_trial_days'),
       ])
       setPlans((planData ?? []) as PlanConfig[])
@@ -100,17 +108,25 @@ export function SubscribePage() {
 
   const currency = currencies.find(c => c.code === currencyCode)
 
-  const priceFor = useCallback((planId: string): number => {
+  const planPrice = useCallback((planId: string) => {
     const plan = plans.find(p => p.id === planId)
-    if (!plan) return 0
-    if (planId === 'free') return 0
+    if (!plan || planId === 'free') return null
     const specific = prices.find(p => p.plan_id === planId && p.currency_code === currencyCode)
-    if (specific) return cycle === 'annual' ? specific.price_annual : specific.price_monthly
-    return cycle === 'annual' ? plan.price_annual : plan.price_monthly
+    return resolvePlanPrice(plan, specific, cycle)
   }, [plans, prices, currencyCode, cycle])
+
+  /** Total for the chosen number of users (base + extra users). */
+  const priceFor = useCallback((planId: string): number => {
+    const price = planPrice(planId)
+    return price ? totalPrice(price, users) : 0
+  }, [planPrice, users])
 
   const chosenPlan = plans.find(p => p.id === selectedPlan)
   const chosenPrice = priceFor(selectedPlan)
+  const freeLimit = plans.find(p => p.id === 'free')?.max_seats ?? 5
+  const tooManyForFree = selectedPlan === 'free' && users > freeLimit
+  const sym = currency?.symbol ?? '$'
+  const money = (n: number) => `${sym}${Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
   const formValid = useMemo(() => (
     form.companyName.trim().length > 0 &&
@@ -138,6 +154,7 @@ export function SubscribePage() {
         plan: selectedPlan,
         billingCycle: cycle,
         currencyCode,
+        users,
       },
     })
 
@@ -244,7 +261,18 @@ export function SubscribePage() {
                   <option key={c.code} value={c.code}>{c.flag} {c.code}</option>
                 ))}
               </select>
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-600">
+                Team size
+                <input type="number" min={1} max={MAX_SELF_SERVE_USERS} value={users}
+                  onChange={e => setUsers(clampUsers(Number(e.target.value)))}
+                  aria-label="Number of users"
+                  className="w-20 border border-slate-200 rounded-xl bg-white px-3 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-violet-600" />
+                users
+              </label>
             </div>
+            {users >= MAX_SELF_SERVE_USERS && (
+              <p className="text-center text-sm text-slate-500">More than {MAX_SELF_SERVE_USERS} people? Contact us for Enterprise pricing.</p>
+            )}
 
             {/* Plan cards */}
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -271,15 +299,28 @@ export function SubscribePage() {
                     <p className="font-heading font-bold text-slate-900 mt-1">{plan.name}</p>
                     <p className="mt-2">
                       <span className="font-heading text-2xl font-extrabold text-slate-900">
-                        {plan.id === 'free' ? 'Free' : `${currency?.symbol ?? '$'}${price.toFixed(2)}`}
+                        {plan.id === 'free' ? 'Free' : money(planPrice(plan.id)?.base ?? 0)}
                       </span>
                       {plan.id !== 'free' && (
                         <span className="text-xs text-slate-400"> /{cycle === 'annual' ? 'yr' : 'mo'}</span>
                       )}
                     </p>
-                    <p className="text-xs text-slate-400 mt-0.5">Up to {plan.max_seats} users</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {plan.id === 'free'
+                        ? `Up to ${plan.max_seats} users`
+                        : `${plan.included_users} users included · +${money(planPrice(plan.id)?.extraPerUser ?? 0)} per extra user`}
+                    </p>
+                    {plan.id !== 'free' && (
+                      <p className="mt-2 rounded-lg bg-white/70 px-2 py-1 text-xs font-semibold text-violet-800">
+                        {users} users: {money(price)}/{cycle === 'annual' ? 'yr' : 'mo'}
+                      </p>
+                    )}
                     <ul className="mt-4 space-y-1.5 text-xs text-slate-600 flex-1">
-                      {plan.features.slice(0, 5).map(f => (
+                      {plan.features.map(f => f.startsWith('-') ? (
+                        <li key={f} className="flex items-start gap-1.5 text-slate-400">
+                          <span className="flex-shrink-0">·</span> {f.slice(1)}
+                        </li>
+                      ) : (
                         <li key={f} className="flex items-start gap-1.5">
                           <span className="text-violet-600 flex-shrink-0">✓</span> {f}
                         </li>
@@ -336,7 +377,12 @@ export function SubscribePage() {
                 <p className="text-xs text-slate-400 mt-1">Used for "Today" and date highlights across your workspace. You can change this later in Settings.</p>
               </Field>
 
-              <button type="submit" disabled={!formValid}
+              {tooManyForFree && (
+                <p role="alert" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+                  The Free plan is for up to {freeLimit} users. Choose Starter or above for a team of {users}.
+                </p>
+              )}
+              <button type="submit" disabled={!formValid || tooManyForFree}
                 className="w-full bg-brand-gradient hover:opacity-95 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-violet-600/30 disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none text-white rounded-lg py-3 text-sm font-semibold transition-all"
                 style={{ minHeight: '46px' }}>
                 Continue to Review →
@@ -353,9 +399,10 @@ export function SubscribePage() {
               <SummaryRow label="Business" value={form.companyName} />
               <SummaryRow label="Admin" value={form.adminEmail} />
               <SummaryRow label="Plan" value={`${chosenPlan.name} · ${cycle === 'annual' ? 'Annual' : 'Monthly'}`} />
+              <SummaryRow label="Users" value={chosenPlan.id === 'free' ? `Up to ${freeLimit}` : String(Math.max(users, chosenPlan.included_users))} />
               <SummaryRow
                 label="Price"
-                value={chosenPlan.id === 'free' ? 'Free forever' : `${currency?.symbol ?? '$'}${chosenPrice.toFixed(2)} / ${cycle === 'annual' ? 'year' : 'month'}`}
+                value={chosenPlan.id === 'free' ? 'Free forever' : `${money(chosenPrice)} / ${cycle === 'annual' ? 'year' : 'month'}`}
               />
               {chosenPlan.id !== 'free' && trialDays > 0 && (
                 <SummaryRow label="Free trial" value={`${trialDays} days, then billed automatically`} />

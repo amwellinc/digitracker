@@ -15,6 +15,7 @@ import { TermsOfServicePage } from '@/features/legal/TermsOfServicePage'
 import { ProjectGuard } from '@/features/projects/ProjectGuard'
 import { useAuth } from '@/hooks/useAuth'
 import { useReportsAccess } from '@/hooks/useReportsAccess'
+import { PlanGate } from '@/components/PlanGate'
 import { useDataAgentAccess } from '@/hooks/useDataAgentAccess'
 
 const TimeTrackingPage = lazy(() =>
@@ -116,7 +117,9 @@ function ReportsRoute() {
   if (!canView) return <Navigate to="/" replace />
   return (
     <Suspense fallback={<Spinner />}>
-      <ReportsPage />
+      <PlanGate feature="reports" description="Hours, attendance, first-in / last-out and end-of-day reports for your team by day, week or month.">
+        <ReportsPage />
+      </PlanGate>
     </Suspense>
   )
 }

@@ -191,7 +191,7 @@ export function PlatformSubscriptionsTab() {
         >
           <option value="all">All Plans</option>
           <option value="free">Free</option>
-          <option value="basic">Standard</option>
+          <option value="basic">Starter</option>
           <option value="business">Business</option>
           <option value="professional">Professional</option>
         </select>
@@ -307,7 +307,7 @@ export function PlatformSubscriptionsTab() {
                     className="input"
                   >
                     <option value="free">Free</option>
-                    <option value="basic">Standard</option>
+                    <option value="basic">Starter</option>
                     <option value="business">Business</option>
                     <option value="professional">Professional</option>
                   </select>

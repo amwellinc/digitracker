@@ -108,7 +108,7 @@ export const ROLE_COLORS: Record<UserRole, string> = {
 
 export const PLAN_LABELS: Record<string, string> = {
   free:         'Free',
-  basic:        'Standard',
+  basic:        'Starter',
   business:     'Business',
   professional: 'Professional',
 }

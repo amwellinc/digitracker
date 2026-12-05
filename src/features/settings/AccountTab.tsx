@@ -6,6 +6,8 @@ import { COUNTRY_OPTIONS } from '@/lib/constants'
 import { invalidateTimezoneCache } from '@/hooks/useSubAccountTimezone'
 import { updateBrandingCache } from '@/hooks/useSubAccountBranding'
 import { DEFAULT_COLOR, isValidBrandColor } from '@/lib/theme'
+import { useWorkspacePlan } from '@/lib/planFeatures'
+import { UpgradeNotice } from '@/components/UpgradeNotice'
 
 const BRAND_COLORS = [
   { label: 'Deep Purple', value: '#570861' },
@@ -28,6 +30,7 @@ const MAX_LOGO_BYTES = 2 * 1024 * 1024 // 2 MB
 export function AccountTab() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'Admin' || user?.role === 'Super-Admin'
+  const { has: planHas, loading: planLoading } = useWorkspacePlan()
 
   const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE)
   const [country, setCountry] = useState('')
@@ -167,8 +170,12 @@ export function AccountTab() {
         />
       </div>
 
-      {/* Company branding — Admin / Super-Admin only */}
-      {isAdmin && (
+      {isAdmin && !planLoading && !planHas('branding') && (
+        <UpgradeNotice feature="branding" compact description="Show your company logo and colours to everyone in your workspace." />
+      )}
+
+      {/* Company branding — Admin / Super-Admin only, on plans with branding */}
+      {isAdmin && planHas('branding') && (
         <div className="bg-white rounded-xl border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-1">Workspace Appearance</h2>
           <p className="text-sm text-gray-500 mb-5">

@@ -61,7 +61,7 @@ export const adminSetup: GuideChapter = {
           'Save. They receive an email to set their password. If it doesn’t arrive, use Set Password from the user’s row, or ask them to use “Forgot password?”.',
         ] },
         { kind: 'list', items: [
-          'Seat limits depend on your plan (Free: up to 5 users). The page shows “X of Y seats used”.',
+          'Free workspaces can have up to 5 users; on paid plans you can add as many users as you pay for (see “Plans, users and billing”). The page shows “X of Y seats used”.',
           'The Country on each person decides which public holidays apply to them.',
           'Tick “Allow Managers to view Reports” if your Managers should see attendance and hours reports.',
         ] },
@@ -95,6 +95,7 @@ export const adminSetup: GuideChapter = {
       title: 'Payroll details for each employee',
       summary: 'Settings → Payroll: gross salary, additions and deductions.',
       blocks: [
+        { kind: 'note', text: 'Payroll and payslips are on the Business plan and above.' },
         { kind: 'steps', items: [
           'Go to Settings → Payroll and pick the employee.',
           'Enter their Gross Salary and Currency.',
@@ -109,6 +110,7 @@ export const adminSetup: GuideChapter = {
       title: 'Activity settings',
       summary: 'Idle timeout, AI app & website insights, keyword rules.',
       blocks: [
+        { kind: 'note', text: 'Activity % needs the Starter plan or above; AI app & website insights need Professional.' },
         { kind: 'steps', items: [
           'Open Activity from the sidebar and scroll to Activity settings.',
           'Set “Ask about idle time after” (default 5 minutes). When someone is away from their keyboard and mouse this long, they are asked on return whether it was work or a break.',
@@ -120,14 +122,23 @@ export const adminSetup: GuideChapter = {
     },
     {
       id: 'setup-subscription',
-      title: 'Plan, billing and invoices',
-      summary: 'Settings → Subscription.',
+      title: 'Plans, users and billing',
+      summary: 'Settings → Subscription: choose a plan, set your team size, manage billing.',
       blocks: [
         { kind: 'list', items: [
-          'Upgrade from Free: choose a plan and Monthly or Annual, then pay securely with Stripe. You return to the Subscription tab with a “Payment received” message, and a receipt is emailed to you.',
-          'Already on a paid plan: click Manage Billing to change plan, update your card or download invoices.',
-          'Paid plans include a 14-day free trial. A card is required to start it.',
+          'Free — up to 5 users: time tracking, screenshots (kept 7 days), leave, tasks, KPIs, HR documents, and viewing the roster.',
+          'Starter — $19/month with 10 users included, +$3 per extra user: adds activity %, idle check-ins and shift rostering. Screenshots kept 30 days.',
+          'Business — $49/month with 10 users included, +$5 per extra user: adds late and no-show alerts, payroll and payslips, reports, branding and the CRM integration. Screenshots kept 90 days.',
+          'Professional — $99/month with 10 users included, +$8 per extra user: adds AI app and website insights and priority support. Screenshots kept 1 year.',
+          'Annual billing saves 20%. Prices are also shown in local currencies. More than 200 users? Contact us for Enterprise pricing.',
         ] },
+        { kind: 'steps', items: [
+          'Go to Settings → Subscription, choose Monthly or Annual, and set your Team size. Each plan card shows the price for that many users.',
+          'Click Upgrade and pay securely with Stripe. You return to the Subscription tab with a “Payment received” message, and a receipt is emailed to you.',
+          'To add or remove users later, use “Users on your plan” and click Update users. Stripe adjusts your next invoice for the change.',
+          'Use Manage Billing to change plan, update your card or download invoices.',
+        ] },
+        { kind: 'tip', text: 'A feature that isn’t in your plan shows a short explanation and a “See plans & upgrade” button. Screenshots older than your plan’s history are hidden, not deleted, and reappear if you upgrade.' },
       ],
     },
     {

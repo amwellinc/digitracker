@@ -97,7 +97,7 @@ describe('SubscriptionTab billing actions', () => {
 
     await waitFor(() => {
       expect(mocked.invoke).toHaveBeenCalledWith('create-checkout', {
-        body: { plan: 'business', billingCycle: 'annual' },
+        body: { plan: 'business', billingCycle: 'annual', users: 5 },
       })
     })
   })

@@ -1,6 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { toStripeAmount } from '../_shared/stripeAmount.ts'
+import { buildCheckoutItems } from '../_shared/checkoutItems.ts'
+import { clampUsers, resolvePlanPrice, seatsFor } from '../_shared/seatPricing.ts'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -31,7 +32,7 @@ Deno.serve(async req => {
   const { data: { user: authUser }, error: authError } = await callerClient.auth.getUser()
   if (authError || !authUser?.email) return json({ error: 'Invalid session' }, 401)
 
-  let body: { plan?: string; billingCycle?: string }
+  let body: { plan?: string; billingCycle?: string; users?: number }
   try {
     body = await req.json()
   } catch {
@@ -61,7 +62,7 @@ Deno.serve(async req => {
       .select('plan, status, billing_cycle')
       .eq('sub_account', caller.sub_account).maybeSingle(),
     admin.from('plan_configs')
-      .select('id, name, price_monthly, price_annual, max_seats')
+      .select('id, name, price_monthly, price_annual, max_seats, included_users, extra_user_monthly, extra_user_annual')
       .eq('id', body.plan).eq('is_active', true).maybeSingle(),
     admin.from('stripe_settings')
       .select('stripe_secret_key, default_billing_cycle')
@@ -88,16 +89,24 @@ Deno.serve(async req => {
   const currency = 'USD'
   const { data: pricing, error: pricingError } = await admin
     .from('plan_currency_pricing')
-    .select('price_monthly, price_annual')
+    .select('price_monthly, price_annual, extra_user_monthly, extra_user_annual')
     .eq('plan_id', plan.id)
     .eq('currency_code', currency)
     .maybeSingle()
   if (pricingError) return json({ error: pricingError.message }, 500)
 
-  const price = pricing
-    ? billingCycle === 'annual' ? pricing.price_annual : pricing.price_monthly
-    : billingCycle === 'annual' ? plan.price_annual : plan.price_monthly
-  if (price <= 0) return json({ error: 'The selected plan has no valid price.' }, 400)
+  const planPrice = resolvePlanPrice(plan, pricing, billingCycle)
+  if (planPrice.base <= 0) return json({ error: 'The selected plan has no valid price.' }, 400)
+
+  // Pay for at least everyone already in the workspace.
+  const { count: activeUsers } = await admin
+    .from('users').select('id', { count: 'exact', head: true })
+    .eq('sub_account', account.code).eq('status', 'active')
+  const requested = clampUsers(Number(body.users ?? activeUsers ?? 1))
+  if ((activeUsers ?? 0) > requested) {
+    return json({ error: `You have ${activeUsers} active users. Choose at least ${activeUsers} users, or suspend some first.` }, 400)
+  }
+  const seats = seatsFor(requested, planPrice.includedUsers)
 
   const stripe = new Stripe(settings.stripe_secret_key, { apiVersion: '2024-06-20' })
   let customerId = account.stripe_customer_id as string | null
@@ -124,21 +133,13 @@ Deno.serve(async req => {
     }
 
     const appUrl = Deno.env.get('APP_URL') || 'https://digitracker-app.digi5y.co'
-    const metadata = { sub_account: account.code, plan: plan.id, billing_cycle: billingCycle, flow: 'upgrade' }
+    const metadata = { sub_account: account.code, plan: plan.id, billing_cycle: billingCycle, flow: 'upgrade', seats: String(seats) }
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       customer: customerId,
       client_reference_id: account.code,
       metadata,
-      line_items: [{
-        price_data: {
-          currency: currency.toLowerCase(),
-          product_data: { name: `DIGITRACKER - ${plan.name} (${billingCycle === 'annual' ? 'Annual' : 'Monthly'})` },
-          unit_amount: toStripeAmount(price, currency),
-          recurring: { interval: billingCycle === 'annual' ? 'year' : 'month' },
-        },
-        quantity: 1,
-      }],
+      line_items: buildCheckoutItems(plan.name, planPrice, seats, currency, billingCycle),
       payment_method_collection: 'always',
       subscription_data: { metadata },
       // Always return to the Subscription tab so the customer sees the

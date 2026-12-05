@@ -44,7 +44,8 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { sendInviteAndInvoiceEmail } from '../_shared/inviteEmail.ts'
-import { toStripeAmount } from '../_shared/stripeAmount.ts'
+import { buildCheckoutItems } from '../_shared/checkoutItems.ts'
+import { clampUsers, resolvePlanPrice, seatsFor } from '../_shared/seatPricing.ts'
 import { PENDING_PAYMENT, deletePendingSignup } from '../_shared/paidSignup.ts'
 
 const CORS_HEADERS = {
@@ -69,6 +70,8 @@ interface RequestBody {
   plan: 'free' | 'basic' | 'business' | 'professional'
   billingCycle: 'monthly' | 'annual'
   currencyCode: string
+  /** Number of users the customer is paying for (paid plans). */
+  users?: number
 }
 
 const DEFAULT_TIMEZONE = 'Asia/Singapore'
@@ -99,6 +102,7 @@ Deno.serve(async (req) => {
   const plan          = body.plan
   const billingCycle  = body.billingCycle === 'annual' ? 'annual' : 'monthly'
   const currencyCode  = (body.currencyCode || 'USD').toUpperCase()
+  const users         = clampUsers(Number(body.users ?? 1))
 
   if (!companyName)                              return json({ error: 'Company name is required.' }, 400)
   if (!adminEmail || !EMAIL_RE.test(adminEmail))  return json({ error: 'A valid work email is required.' }, 400)
@@ -132,14 +136,15 @@ Deno.serve(async (req) => {
 
   const { data: pricing, error: pricingError } = await admin
     .from('plan_currency_pricing')
-    .select('price_monthly, price_annual')
+    .select('price_monthly, price_annual, extra_user_monthly, extra_user_annual')
     .eq('plan_id', plan)
     .eq('currency_code', currencyCode)
     .maybeSingle()
   if (pricingError) return json({ error: pricingError.message }, 500)
-  const selectedPrice = pricing
-    ? billingCycle === 'annual' ? pricing.price_annual : pricing.price_monthly
-    : billingCycle === 'annual' ? planCfg.price_annual : planCfg.price_monthly
+  const planPrice = resolvePlanPrice(planCfg, pricing, billingCycle)
+  // Free = the plan's fixed limit; paid = the users they pay for (at least
+  // the included users).
+  const seats = plan === 'free' ? planCfg.max_seats : seatsFor(users, planPrice.includedUsers)
 
   const { data: stripeSettings } = await admin
     .from('stripe_settings')
@@ -197,7 +202,7 @@ Deno.serve(async (req) => {
       country,
       timezone,
       plan,
-      seats: planCfg.max_seats,
+      seats,
       status: initialStatus,
       trial_starts_at: trialStartsAt,
       trial_ends_at: trialEndsAt,
@@ -230,7 +235,7 @@ Deno.serve(async (req) => {
   const { error: subscriptionErr } = await admin.from('subscriptions').insert({
     sub_account:   code,
     plan,
-    seats:         planCfg.max_seats,
+    seats,
     status:        initialStatus,
     billing_cycle: billingCycle,
     company_name:  companyName,
@@ -315,27 +320,17 @@ Deno.serve(async (req) => {
     })
     await admin.from('sub_accounts').update({ stripe_customer_id: customer.id }).eq('code', code)
 
-    const unitAmount = toStripeAmount(selectedPrice, currencyCode)
-
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       customer: customer.id,
       // Always take a card, even when a free trial means nothing is charged today.
       payment_method_collection: 'always',
       client_reference_id: code,
-      metadata: { sub_account: code, plan, billing_cycle: billingCycle, flow: 'signup' },
-      line_items: [{
-        price_data: {
-          currency: currencyCode.toLowerCase(),
-          product_data: { name: `DIGITRACKER — ${planCfg.name} (${billingCycle === 'annual' ? 'Annual' : 'Monthly'})` },
-          unit_amount: unitAmount,
-          recurring: { interval: billingCycle === 'annual' ? 'year' : 'month' },
-        },
-        quantity: 1,
-      }],
+      metadata: { sub_account: code, plan, billing_cycle: billingCycle, flow: 'signup', seats: String(seats) },
+      line_items: buildCheckoutItems(planCfg.name, planPrice, seats, currencyCode, billingCycle),
       subscription_data: {
         ...(trialDays > 0 ? { trial_period_days: trialDays } : {}),
-        metadata: { sub_account: code, plan, billing_cycle: billingCycle },
+        metadata: { sub_account: code, plan, billing_cycle: billingCycle, seats: String(seats) },
       },
       success_url: `${origin}/#/subscribe/thank-you?code=${code}&plan=${plan}&planName=${encodeURIComponent(planCfg.name)}${trialStartsAt ? `&trialStart=${trialStartsAt}` : ''}${trialEndsAt ? `&trialEnd=${trialEndsAt}` : ''}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/#/subscribe?cancelled=true`,

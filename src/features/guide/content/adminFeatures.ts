@@ -29,6 +29,7 @@ export const adminFeatures: GuideChapter = {
       title: 'Screenshots and screen-capture alerts',
       summary: 'Proof-of-work captures and what happens if sharing stops.',
       blocks: [
+        { kind: 'note', text: 'How long screenshots are kept depends on your plan: 7 days (Free), 30 (Starter), 90 (Business) or 1 year (Professional).' },
         { kind: 'list', items: [
           'While someone is clocked in, a screenshot of the window they share is taken at a random moment every 11–18 minutes.',
           'Open Screenshots to browse by person and date. On the Free plan screenshots are kept for 7 days.',
@@ -42,6 +43,7 @@ export const adminFeatures: GuideChapter = {
       title: 'Activity: active %, idle time, apps and websites',
       summary: 'How engaged your team is during work time.',
       blocks: [
+        { kind: 'note', text: 'Activity is on the Starter plan and above.' },
         { kind: 'p', text: 'Open Activity and pick a day. For each person you see hours worked and activity % (time with keyboard or mouse use vs. idle or screen locked), colour-coded: green 70%+, amber 40–69%, red under 40%.' },
         { kind: 'list', items: [
           'Click a name for the 5-minute activity timeline, their idle periods with their answers (“Work — client call” or “Break”), and, if AI insights are on, their top apps and websites with a productive %.',
@@ -55,6 +57,7 @@ export const adminFeatures: GuideChapter = {
       title: 'Planning the roster',
       summary: 'Draft, copy, publish, and handle requests.',
       blocks: [
+        { kind: 'note', text: 'Planning shifts and shift requests need the Starter plan; late and no-show alerts need Business.' },
         { kind: 'steps', items: [
           'Open Roster. Each row is a person; each column a day of the week. The top row holds Open shifts.',
           'Click + in a cell (or + Add shift) to add a shift: times, unpaid break, role/title, location and notes. An end time earlier than the start runs past midnight.',
@@ -120,6 +123,7 @@ export const adminFeatures: GuideChapter = {
       title: 'Running payroll and payslips',
       summary: 'Generate pay, confirm payment, email payslips.',
       blocks: [
+        { kind: 'note', text: 'Payroll is on the Business plan and above.' },
         { kind: 'steps', items: [
           'Go to Settings → Payroll. Check each employee’s salary, additions and deductions (see “Payroll details for each employee”).',
           'Generate payroll for the period. Each record shows Gross, deductions and Net Pay, and stays editable until it is paid.',
@@ -134,6 +138,7 @@ export const adminFeatures: GuideChapter = {
       title: 'Reports and calendar',
       summary: 'Hours, attendance and monthly reports.',
       blocks: [
+        { kind: 'note', text: 'Reports are on the Business plan and above. The calendar is on every plan.' },
         { kind: 'list', items: [
           'Reports — by Day, Week, Month or a Custom range: hours per team member, attendance breakdown, first-in and last-out, days worked, leave and end-of-day reports (EODR). Open a person for their individual report.',
           'Calendar → All Users (Team) — the Team Attendance Matrix: full day, half day, absent, on leave or holiday for everyone.',

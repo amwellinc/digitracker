@@ -4,6 +4,8 @@ import { supabase } from '@/lib/supabase'
 import type { Subscription } from '@/types'
 import { PLAN_LABELS } from '@/lib/constants'
 import { readFunctionError } from '@/lib/functionError'
+import { MAX_SELF_SERVE_USERS, clampUsers, resolvePlanPrice, totalPrice } from '@/lib/seatPricing'
+import { ChangeUsersPanel } from './ChangeUsersPanel'
 
 interface PlanConfig {
   id: string
@@ -11,6 +13,9 @@ interface PlanConfig {
   price_monthly: number
   price_annual: number
   max_seats: number
+  included_users: number
+  extra_user_monthly: number
+  extra_user_annual: number
   features: string[]
   is_active: boolean
   sort_order: number
@@ -20,6 +25,8 @@ interface PlanPrice {
   plan_id: string
   price_monthly: number
   price_annual: number
+  extra_user_monthly: number
+  extra_user_annual: number
 }
 
 type BillingCycle = 'monthly' | 'annual'
@@ -51,6 +58,7 @@ export function SubscriptionTab() {
   const [portalLoading, setPortalLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [checkoutOutcome] = useState<CheckoutOutcome>(readCheckoutOutcome)
+  const [teamSize, setTeamSize] = useState(10)
 
   useEffect(() => {
     if (!user) return
@@ -60,12 +68,13 @@ export function SubscriptionTab() {
           supabase.from('subscriptions').select('*').eq('sub_account', user.sub_account).maybeSingle(),
           supabase.from('plan_configs').select('*').eq('is_active', true).order('sort_order'),
           supabase.from('sub_accounts').select('trial_starts_at, trial_ends_at, stripe_customer_id').eq('code', user.sub_account).maybeSingle(),
-          supabase.from('plan_currency_pricing').select('plan_id, price_monthly, price_annual').eq('currency_code', 'USD'),
+          supabase.from('plan_currency_pricing').select('plan_id, price_monthly, price_annual, extra_user_monthly, extra_user_annual').eq('currency_code', 'USD'),
         ])
         const loadError = subscription.error ?? planResult.error ?? trialResult.error ?? priceResult.error
         if (loadError) setError(`Unable to load subscription details: ${loadError.message}`)
         setSub(subscription.data as Subscription | null)
         if (subscription.data?.billing_cycle === 'annual') setBillingCycle('annual')
+        if (subscription.data?.seats) setTeamSize(clampUsers(Number(subscription.data.seats)))
         setPlans((planResult.data ?? []) as PlanConfig[])
         setTrial(trialResult.data as {
           trial_starts_at: string | null
@@ -82,6 +91,11 @@ export function SubscriptionTab() {
   }, [user])
 
   const currentPlan = sub?.plan ?? 'free'
+  const currentConfig = plans.find(p => p.id === currentPlan)
+  const currentCyclePrice = currentConfig
+    ? resolvePlanPrice(currentConfig, usdPrices.find(p => p.plan_id === currentPlan), billingCycle)
+    : null
+  const extraLabel = `$${currentCyclePrice?.extraPerUser ?? 0}/${billingCycle === 'annual' ? 'year' : 'month'}`
   const currentIdx = PLAN_ORDER[currentPlan] ?? 0
 
   async function handleUpgrade(plan: PlanConfig) {
@@ -94,7 +108,7 @@ export function SubscriptionTab() {
     setError(null)
     try {
       const { data, error: fnErr } = await supabase.functions.invoke('create-checkout', {
-        body: { plan: plan.id, billingCycle },
+        body: { plan: plan.id, billingCycle, users: teamSize },
       })
       if (fnErr) throw new Error(await readFunctionError(fnErr))
       if (!data?.url) throw new Error(data?.error ?? 'Checkout could not be started.')
@@ -256,7 +270,22 @@ export function SubscriptionTab() {
             </button>
           ))}
         </div>
+        <label className="flex items-center gap-2 text-sm text-gray-600">
+          Team size
+          <input type="number" min={1} max={MAX_SELF_SERVE_USERS} value={teamSize} aria-label="Team size"
+            onChange={e => setTeamSize(clampUsers(Number(e.target.value)))}
+            className="w-20 rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
+          users
+        </label>
       </div>
+      {currentPlan !== 'free' && trial?.stripe_customer_id && currentConfig && (
+        <ChangeUsersPanel
+          currentSeats={sub?.seats ?? currentConfig.included_users}
+          includedUsers={currentConfig.included_users}
+          extraPerUserLabel={extraLabel}
+          onChanged={seats => setSub(prev => (prev ? { ...prev, seats } : prev))}
+        />
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         {plans.map(plan => {
           const isCurrent = plan.id === currentPlan
@@ -266,6 +295,8 @@ export function SubscriptionTab() {
           const price = usdPrices.find(item => item.plan_id === plan.id)
           const monthlyPrice = price?.price_monthly ?? plan.price_monthly
           const annualPrice = price?.price_annual ?? plan.price_annual
+          const cyclePrice = resolvePlanPrice(plan, price, billingCycle)
+          const teamTotal = totalPrice(cyclePrice, teamSize)
 
           return (
             <div
@@ -311,11 +342,25 @@ export function SubscriptionTab() {
                     save {Math.round((1 - annualPrice / (monthlyPrice * 12)) * 100)}%
                   </p>
                 )}
-                <p className="text-xs text-gray-500 mt-1">Up to {plan.max_seats.toLocaleString()} users</p>
+                <p className="text-xs text-gray-500 mt-1">
+                  {plan.id === 'free'
+                    ? `Up to ${plan.max_seats.toLocaleString()} users`
+                    : `${plan.included_users} users included · +$${cyclePrice.extraPerUser} per extra user`}
+                </p>
+                {plan.id !== 'free' && (
+                  <p className="mt-2 rounded-md bg-violet-50 px-2 py-1 text-xs font-semibold text-violet-800">
+                    {teamSize} users: ${teamTotal.toLocaleString(undefined, { maximumFractionDigits: 2 })}/{billingCycle === 'annual' ? 'yr' : 'mo'}
+                  </p>
+                )}
               </div>
 
               <ul className="space-y-1.5 flex-1 mb-5">
-                {plan.features.map(f => (
+                {plan.features.map(f => f.startsWith('-') ? (
+                  <li key={f} className="flex items-start gap-2 text-xs text-gray-400">
+                    <span className="mt-0.5 flex-shrink-0">·</span>
+                    {f.slice(1)}
+                  </li>
+                ) : (
                   <li key={f} className="flex items-start gap-2 text-xs text-gray-600">
                     <span className="text-green-500 mt-0.5 flex-shrink-0">✓</span>
                     {f}

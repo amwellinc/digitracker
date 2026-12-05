@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/hooks/useAuth'
 import { useClockContext } from '@/features/time-tracking/ClockContext'
 import { useActivityTracker, type PendingIdle, type TrackerStatus } from './useActivityTracker'
+import { useWorkspacePlan } from '@/lib/planFeatures'
 
 function fmtTime(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -122,7 +123,8 @@ export function IdlePrompt({ idle, onAnswer }: IdlePromptProps) {
 export function ActivityTracker() {
   const { user } = useAuth()
   const { activeLog } = useClockContext()
-  const { status, pending, requestPermission, resolveIdle } = useActivityTracker(activeLog, user?.id ?? null)
+  const { has } = useWorkspacePlan()
+  const { status, pending, requestPermission, resolveIdle } = useActivityTracker(has('activity') ? activeLog : null, user?.id ?? null)
   const next = pending[0]
   const [aiInsightsOn, setAiInsightsOn] = useState(false)
 

@@ -11,6 +11,7 @@ import { useSubAccountBranding } from '@/hooks/useSubAccountBranding'
 import { useProjectMemberships } from '@/hooks/useProjectMemberships'
 import { NotificationsBell } from '@/features/notifications/NotificationsBell'
 import { GuideMenu } from '@/features/guide/GuideMenu'
+import { useWorkspacePlan } from '@/lib/planFeatures'
 
 const STAFF_NAV = [
   { to: '/',           end: true,  label: 'Time Tracking',   icon: '⏱',
@@ -67,7 +68,8 @@ function LayoutInner() {
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [pendingTaskCount, setPendingTaskCount] = useState(0)
-  const canViewReports = useReportsAccess()
+  const { has: planHas } = useWorkspacePlan()
+  const canViewReports = useReportsAccess() && planHas('reports')
   const branding = useSubAccountBranding()
 
   const isViewingAs = isSuperAdmin && !!viewAsUser
@@ -89,7 +91,7 @@ function LayoutInner() {
     ? SUPER_ADMIN_NAV
     : [
         ...(user?.role === 'Admin' ? BUSINESS_NAV : []),
-        ...(user?.role === 'Admin' || user?.role === 'Manager' ? [ACTIVITY_NAV_ITEM] : []),
+        ...((user?.role === 'Admin' || user?.role === 'Manager') && planHas('activity') ? [ACTIVITY_NAV_ITEM] : []),
         ...(canViewReports ? [...STAFF_NAV, REPORTS_NAV_ITEM] : STAFF_NAV),
         ...PROJECT_NAV_ITEMS,
         ...DATA_AGENT_NAV_ITEM,

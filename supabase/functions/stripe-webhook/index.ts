@@ -106,7 +106,7 @@ Deno.serve(async (req) => {
       : current?.billing_cycle ?? 'monthly'
     const { data: planConfig, error: planConfigError } = await admin
       .from('plan_configs')
-      .select('max_seats')
+      .select('max_seats, included_users')
       .eq('id', plan)
       .maybeSingle()
     if (planConfigError) return planConfigError.message
@@ -130,13 +130,18 @@ Deno.serve(async (req) => {
     const billingDate = subscription.current_period_end
       ? new Date(subscription.current_period_end * 1000).toISOString()
       : null
-    const seats = planConfig?.max_seats ?? current?.seats ?? account.seats
+    // Seats = what the customer paid for (checkout / update-seats store it on
+    // the subscription metadata), never less than the plan's included users.
+    const paidSeats = Number(subscription.metadata.seats)
+    const seats = Number.isFinite(paidSeats) && paidSeats > 0
+      ? Math.max(paidSeats, planConfig?.included_users ?? 0)
+      : current?.seats ?? account.seats ?? planConfig?.included_users ?? planConfig?.max_seats
 
     const { error: accountUpdateError } = await admin.from('sub_accounts')
       .update({
         stripe_customer_id: stripeCustomerId,
         status: status === 'cancelled' || status === PENDING_PAYMENT ? status : 'active',
-        ...(metadataPlan ? { plan, seats } : {}),
+        ...(metadataPlan ? { plan, seats } : { seats }),
       })
       .eq('code', subAccountCode)
     if (accountUpdateError) return accountUpdateError.message
