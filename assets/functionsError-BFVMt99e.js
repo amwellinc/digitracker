@@ -1,0 +1,1 @@
+const t={free:0,basic:19,business:49,professional:99};async function o(n,r){if(!n)return r==null?void 0:r.error;const s=n.context;if(s&&typeof s.json=="function")try{const e=await s.json();if(e!=null&&e.error)return e.error}catch{}return n.message??"Request failed."}export{t as P,o as e};
