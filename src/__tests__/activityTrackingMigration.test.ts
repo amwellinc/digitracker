@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 
 const root = join(__dirname, '../..')
 const sql = readFileSync(join(root, 'supabase/migrations/20261208100000_activity_tracking.sql'), 'utf8')
-const deploy = readFileSync(join(root, '.github/workflows/deploy.yml'), 'utf8')
 
 describe('activity tracking migration', () => {
   it('scopes every activity table to self, workspace Admin, downline Manager and Super-Admin', () => {
@@ -27,7 +26,4 @@ describe('activity tracking migration', () => {
     expect(sql).toContain('if not coalesce(v_enabled, false) then return new; end if;')
   })
 
-  it('deploys the classifier with the shared-secret check instead of a browser JWT', () => {
-    expect(deploy).toMatch(/NO_VERIFY_JWT="[^"]*classify-screenshot/)
-  })
 })

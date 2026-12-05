@@ -128,7 +128,7 @@ jobs:
       - name: Deploy Edge Functions
         if: steps.check.outputs.configured == 'true'
         run: |
-          NO_VERIFY_JWT="oauth-callback crm-webhook stripe-webhook send-notification-email classify-screenshot"
+          NO_VERIFY_JWT="oauth-callback crm-webhook stripe-webhook send-notification-email"
 
           # Retries each function up to 3 times before giving up on it — the
           # Supabase deploy API occasionally hiccups on a single function in
