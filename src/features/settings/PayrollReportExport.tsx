@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/hooks/useAuth'
 import { downloadCsv } from '@/lib/reportData'
-import { fmtAmount, toPayrollCsv, type PayrollCsvCell } from './payrollShared'
+import { fmtAmount, toPayrollCsv, type BaseAmount, type PayrollCsvCell } from './payrollShared'
 
 interface PayrollRunRecord {
   id: string
@@ -44,7 +44,7 @@ interface PaymentEntryRecord {
   creator?: { name: string }
 }
 
-interface PayrollReportRow {
+export interface PayrollReportRow {
   type: 'Payroll' | 'Payment entry'
   date: string
   employee: string
@@ -66,6 +66,8 @@ interface PayrollReportRow {
   paidAt: string
   payslipSentAt: string
   enteredBy: string
+  /** Admin-only accounting amount; only present on manual payment entries. */
+  base: BaseAmount | null
 }
 
 const REPORT_HEADERS = [
@@ -81,17 +83,39 @@ function dateLabel(value: string | null): string {
     : ''
 }
 
-function amountCells(row: PayrollReportRow): PayrollCsvCell[] {
+const CURRENCY_COLUMN = REPORT_HEADERS.indexOf('Currency')
+
+/** Base currency columns are inserted after Currency, and only for Admin exports. */
+export function reportHeaders(includeBase: boolean): string[] {
+  if (!includeBase) return REPORT_HEADERS
   return [
+    ...REPORT_HEADERS.slice(0, CURRENCY_COLUMN + 1),
+    'Base Currency', 'Base Amount',
+    ...REPORT_HEADERS.slice(CURRENCY_COLUMN + 1),
+  ]
+}
+
+export function reportCells(row: PayrollReportRow, includeBase: boolean): PayrollCsvCell[] {
+  const cells: PayrollCsvCell[] = [
     row.type, row.date, row.employee, row.email, row.description,
     row.gross, row.overtime, row.incentive, row.commission, row.cpf,
     row.insurance, row.otherDeduction, row.netPay, row.paymentAmount,
     row.currency, row.status, row.mode, row.reference, row.paidAt,
     row.payslipSentAt, row.enteredBy,
   ]
+  if (!includeBase) return cells
+  return [
+    ...cells.slice(0, CURRENCY_COLUMN + 1),
+    row.base?.base_currency ?? '', row.base?.base_amount ?? null,
+    ...cells.slice(CURRENCY_COLUMN + 1),
+  ]
 }
 
-function mapReportRows(runs: PayrollRunRecord[], entries: PaymentEntryRecord[]): PayrollReportRow[] {
+function mapReportRows(
+  runs: PayrollRunRecord[],
+  entries: PaymentEntryRecord[],
+  baseByEntry: Record<string, BaseAmount>,
+): PayrollReportRow[] {
   const payrollRows = runs.map(run => ({
     type: 'Payroll' as const,
     date: run.payment_date,
@@ -122,6 +146,7 @@ function mapReportRows(runs: PayrollRunRecord[], entries: PaymentEntryRecord[]):
     paidAt: dateLabel(run.paid_at),
     payslipSentAt: dateLabel(run.payslip_sent_at),
     enteredBy: run.paid_by_user?.name ?? run.creator?.name ?? '',
+    base: null,
   }))
   const paymentRows = entries.map(entry => ({
     type: 'Payment entry' as const,
@@ -145,6 +170,7 @@ function mapReportRows(runs: PayrollRunRecord[], entries: PaymentEntryRecord[]):
     paidAt: '',
     payslipSentAt: '',
     enteredBy: entry.creator?.name ?? '',
+    base: baseByEntry[entry.id] ?? null,
   }))
   return [...payrollRows, ...paymentRows].sort((a, b) => b.date.localeCompare(a.date))
 }
@@ -157,6 +183,19 @@ export function PayrollReportExport() {
   const [error, setError] = useState<string | null>(null)
 
   if (!user || !['Admin', 'Manager', 'Super-Admin'].includes(user.role)) return null
+  // Base (accounting) currency amounts are Admin-only: never Managers or Staff.
+  const isAdmin = user.role === 'Admin' || user.role === 'Super-Admin'
+
+  async function loadBaseAmounts(entryIds: string[]): Promise<Record<string, BaseAmount>> {
+    if (!isAdmin || entryIds.length === 0) return {}
+    const { data, error: baseError } = await supabase
+      .from('payroll_entry_base_amounts')
+      .select('entry_id, base_currency, base_amount')
+      .in('entry_id', entryIds)
+    if (baseError) throw new Error(`Could not load base currency amounts: ${baseError.message}`)
+    const rows = (data ?? []) as (BaseAmount & { entry_id: string })[]
+    return Object.fromEntries(rows.map(r => [r.entry_id, { base_currency: r.base_currency, base_amount: Number(r.base_amount) }]))
+  }
 
   async function loadReport(): Promise<PayrollReportRow[] | null> {
     setLoading(true)
@@ -173,9 +212,12 @@ export function PayrollReportExport() {
       ])
       const queryError = runsResult.error ?? entriesResult.error
       if (queryError) throw new Error(queryError.message)
+      const entries = (entriesResult.data ?? []) as PaymentEntryRecord[]
+      const baseByEntry = await loadBaseAmounts(entries.map(e => e.id))
       const rows = mapReportRows(
         (runsResult.data ?? []) as PayrollRunRecord[],
-        (entriesResult.data ?? []) as PaymentEntryRecord[],
+        entries,
+        baseByEntry,
       )
       setReport(rows)
       return rows
@@ -190,8 +232,8 @@ export function PayrollReportExport() {
   async function exportSheet() {
     const rows = await loadReport()
     if (!rows) return
-    const csvRows = rows.map(amountCells)
-    const csv = toPayrollCsv(REPORT_HEADERS, csvRows)
+    const csvRows = rows.map(row => reportCells(row, isAdmin))
+    const csv = toPayrollCsv(reportHeaders(isAdmin), csvRows)
     const date = new Date().toISOString().slice(0, 10)
     downloadCsv(`payroll-payment-report-${date}.csv`, csv)
   }
@@ -234,7 +276,7 @@ export function PayrollReportExport() {
               <table className="w-full border-collapse text-[10px]">
                 <thead>
                   <tr className="border-b border-gray-300 text-left">
-                    {['Type', 'Date', 'Employee', 'Details', 'Gross', 'Additions', 'Deductions', 'Net / Amount', 'Currency', 'Status', 'Method / Reference'].map(label => (
+                    {['Type', 'Date', 'Employee', 'Details', 'Gross', 'Additions', 'Deductions', 'Net / Amount', 'Currency', ...(isAdmin ? ['Base Amount'] : []), 'Status', 'Method / Reference'].map(label => (
                       <th key={label} className="px-1.5 py-2 font-semibold">{label}</th>
                     ))}
                   </tr>
@@ -255,6 +297,11 @@ export function PayrollReportExport() {
                       </td>
                       <td className="px-1.5 py-1.5 text-right whitespace-nowrap">{fmtAmount(row.paymentAmount, row.currency)}</td>
                       <td className="px-1.5 py-1.5">{row.currency}</td>
+                      {isAdmin && (
+                        <td className="px-1.5 py-1.5 text-right whitespace-nowrap">
+                          {row.base ? fmtAmount(row.base.base_amount, row.base.base_currency) : '—'}
+                        </td>
+                      )}
                       <td className="px-1.5 py-1.5">{row.status}</td>
                       <td className="px-1.5 py-1.5">{[row.mode, row.reference].filter(Boolean).join(' / ') || '—'}</td>
                     </tr>

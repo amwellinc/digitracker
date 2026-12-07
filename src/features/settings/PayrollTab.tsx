@@ -4,7 +4,8 @@ import { supabase } from '@/lib/supabase'
 import type { User } from '@/types'
 import { todayInTz } from '@/lib/timezone'
 import { useSubAccountTimezone } from '@/hooks/useSubAccountTimezone'
-import { CURRENCIES, fmtAmount, PAYMENT_MODES } from './payrollShared'
+import { CURRENCIES, fmtAmount, parseBaseAmount, PAYMENT_MODES } from './payrollShared'
+import type { BaseAmount } from './payrollShared'
 import { PayrollSettingsPanel } from './PayrollSettingsPanel'
 import { GeneratePayrollPanel } from './GeneratePayrollPanel'
 import { PayrollReportExport } from './PayrollReportExport'
@@ -33,6 +34,8 @@ interface EntryForm {
   amount: string
   currency: string
   payment_mode: string
+  base_currency: string
+  base_amount: string
 }
 
 const emptyForm = (userId: string, timezone: string): EntryForm => ({
@@ -42,14 +45,19 @@ const emptyForm = (userId: string, timezone: string): EntryForm => ({
   amount: '',
   currency: 'SGD',
   payment_mode: 'Bank Transfer',
+  base_currency: 'SGD',
+  base_amount: '',
 })
 
 export function PayrollTab() {
   const { user } = useAuth()
   const timezone = useSubAccountTimezone()
   const isManager = user?.role === 'Admin' || user?.role === 'Manager' || user?.role === 'Super-Admin'
+  // Base (accounting) currency amounts are Admin-only: never Staff, never Managers.
+  const isAdmin = user?.role === 'Admin' || user?.role === 'Super-Admin'
 
   const [entries, setEntries]   = useState<PayrollEntry[]>([])
+  const [baseAmounts, setBaseAmounts] = useState<Record<string, BaseAmount>>({})
   const [users, setUsers]       = useState<User[]>([])
   const [loading, setLoading]   = useState(true)
   const [saving, setSaving]     = useState(false)
@@ -78,7 +86,9 @@ export function PayrollTab() {
         setEntries([])
         setMsg({ type: 'error', text: `Could not load payment history: ${error.message}` })
       } else {
-        setEntries((data as PayrollEntry[]) ?? [])
+        const rows = (data as PayrollEntry[]) ?? []
+        setEntries(rows)
+        if (isAdmin) await fetchBaseAmounts(rows.map(r => r.id))
       }
     } catch (error) {
       setEntries([])
@@ -89,7 +99,21 @@ export function PayrollTab() {
     } finally {
       setLoading(false)
     }
-  }, [user, isManager])
+  }, [user, isManager, isAdmin])
+
+  async function fetchBaseAmounts(entryIds: string[]) {
+    if (entryIds.length === 0) { setBaseAmounts({}); return }
+    const { data, error } = await supabase
+      .from('payroll_entry_base_amounts')
+      .select('entry_id, base_currency, base_amount')
+      .in('entry_id', entryIds)
+    if (error) {
+      setMsg({ type: 'error', text: `Could not load base currency amounts: ${error.message}` })
+      return
+    }
+    const rows = (data as (BaseAmount & { entry_id: string })[]) ?? []
+    setBaseAmounts(Object.fromEntries(rows.map(r => [r.entry_id, { base_currency: r.base_currency, base_amount: Number(r.base_amount) }])))
+  }
 
   useEffect(() => {
     if (isManager && user) {
@@ -115,8 +139,10 @@ export function PayrollTab() {
     if (isNaN(amt) || amt <= 0) {
       setMsg({ type: 'error', text: 'Enter a valid amount.' }); return
     }
+    const base = isAdmin ? parseBaseAmount(form.base_currency, form.base_amount) : { ok: true as const, value: null }
+    if (!base.ok) { setMsg({ type: 'error', text: base.error }); return }
     setSaving(true); setMsg(null)
-    const { error } = await supabase.from('payroll_entries').insert({
+    const { data: inserted, error } = await supabase.from('payroll_entries').insert({
       user_id: form.user_id,
       payment_date: form.payment_date,
       description: form.description.trim(),
@@ -124,9 +150,25 @@ export function PayrollTab() {
       currency: form.currency,
       payment_mode: form.payment_mode,
       created_by: user.id,
-    })
+    }).select('id').single()
+    if (error || !inserted) {
+      setSaving(false)
+      setMsg({ type: 'error', text: error?.message ?? 'Could not add payroll entry.' }); return
+    }
+    if (base.value) {
+      const { error: baseErr } = await supabase.from('payroll_entry_base_amounts').insert({
+        entry_id: inserted.id,
+        ...base.value,
+        created_by: user.id,
+      })
+      if (baseErr) {
+        setSaving(false)
+        setMsg({ type: 'error', text: `Payroll entry added, but the base currency amount was not saved: ${baseErr.message}` })
+        void fetchEntries()
+        return
+      }
+    }
     setSaving(false)
-    if (error) { setMsg({ type: 'error', text: error.message }); return }
     setForm(emptyForm(user.id, timezone))
     setMsg({ type: 'success', text: 'Payroll entry added.' })
     void fetchEntries()
@@ -159,6 +201,14 @@ export function PayrollTab() {
     acc[e.currency] = (acc[e.currency] ?? 0) + Number(e.amount)
     return acc
   }, {})
+
+  const baseTotals = isAdmin
+    ? visible.reduce<Record<string, number>>((acc, e) => {
+        const b = baseAmounts[e.id]
+        if (b) acc[b.base_currency] = (acc[b.base_currency] ?? 0) + b.base_amount
+        return acc
+      }, {})
+    : {}
 
   return (
     <div className="max-w-3xl">
@@ -259,6 +309,32 @@ export function PayrollTab() {
               </div>
             </div>
 
+            {isAdmin && (
+              <fieldset className="rounded-lg border border-dashed border-gray-200 bg-gray-50/60 p-4">
+                <legend className="px-1 text-xs font-semibold text-gray-700">
+                  Base currency <span className="font-normal text-gray-400">(optional · Admin only, not shown to staff)</span>
+                </legend>
+                <p className="text-xs text-gray-500 mb-3">
+                  What this payment cost in the currency your business accounts in, e.g. INR 38,000 paid = SGD 523.90.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label htmlFor="base-currency" className="block text-xs font-medium text-gray-600 mb-1">Base Currency</label>
+                    <select id="base-currency" value={form.base_currency} onChange={e => patch('base_currency', e.target.value)}
+                      className="input text-sm">
+                      {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="base-amount" className="block text-xs font-medium text-gray-600 mb-1">Base Amount</label>
+                    <input id="base-amount" type="number" step="0.01" min="0.01" value={form.base_amount}
+                      onChange={e => patch('base_amount', e.target.value)}
+                      placeholder="0.00" className="input text-sm font-mono" />
+                  </div>
+                </div>
+              </fieldset>
+            )}
+
             <button type="submit" disabled={saving}
               className="bg-violet-600 hover:bg-violet-700 text-white rounded-lg px-5 py-2 text-sm font-semibold disabled:opacity-50 transition-colors">
               {saving ? 'Adding…' : '+ Add Entry'}
@@ -278,6 +354,12 @@ export function PayrollTab() {
             {Object.entries(totalByCurrency).map(([cur, tot]) => (
               <span key={cur} className="text-xs font-mono bg-violet-50 text-violet-700 px-2 py-0.5 rounded">
                 {fmtAmount(tot, cur)}
+              </span>
+            ))}
+            {Object.entries(baseTotals).map(([cur, tot]) => (
+              <span key={`base-${cur}`} title="Total in base currency (Admin only)"
+                className="text-xs font-mono bg-amber-50 text-amber-800 px-2 py-0.5 rounded">
+                Base {fmtAmount(tot, cur)}
               </span>
             ))}
             {isManager && users.length > 0 && (
@@ -303,6 +385,7 @@ export function PayrollTab() {
                   {isManager && <th className="text-left px-4 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap">Employee</th>}
                   <th className="text-left px-4 py-2.5 text-xs font-medium text-gray-500">Description</th>
                   <th className="text-right px-4 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap">Amount</th>
+                  {isAdmin && <th className="text-right px-4 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap">Base Amount</th>}
                   <th className="text-left px-4 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap">Mode</th>
                   {isManager && <th className="text-left px-4 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap">Added by</th>}
                   {isManager && <th className="px-4 py-2.5" />}
@@ -324,6 +407,11 @@ export function PayrollTab() {
                     <td className="px-4 py-3 text-right whitespace-nowrap font-mono font-semibold text-gray-900">
                       {fmtAmount(e.amount, e.currency)}
                     </td>
+                    {isAdmin && (
+                      <td className="px-4 py-3 text-right whitespace-nowrap font-mono text-xs text-amber-800">
+                        {baseAmounts[e.id] ? fmtAmount(baseAmounts[e.id].base_amount, baseAmounts[e.id].base_currency) : <span className="text-gray-300">—</span>}
+                      </td>
+                    )}
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span className="inline-block text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">
                         {e.payment_mode}

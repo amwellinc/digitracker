@@ -1,6 +1,26 @@
 export const CURRENCIES = ['SGD', 'MYR', 'PHP', 'USD', 'GBP', 'AUD', 'INR', 'AED', 'IDR', 'THB', 'VND', 'CNY', 'JPY']
 export const PAYMENT_MODES = ['Bank Transfer', 'Cash', 'Cheque', 'PayNow', 'FAST', 'NEFT', 'RTGS', 'Wise Transfer', 'Crypto', 'Other']
 
+export interface BaseAmount {
+  base_currency: string
+  base_amount: number
+}
+
+export type BaseAmountResult =
+  | { ok: true; value: BaseAmount | null }
+  | { ok: false; error: string }
+
+/** Validates the optional Admin-only base (accounting) currency amount. Blank means "not recorded". */
+export function parseBaseAmount(currency: string, amountText: string): BaseAmountResult {
+  if (amountText.trim() === '') return { ok: true, value: null }
+  if (!CURRENCIES.includes(currency)) return { ok: false, error: 'Choose a valid base currency.' }
+  const amount = Number(amountText)
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, error: 'Enter a valid base amount, or leave it blank.' }
+  }
+  return { ok: true, value: { base_currency: currency, base_amount: Math.round(amount * 100) / 100 } }
+}
+
 export function fmtAmount(amount: number, currency: string) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amount)
 }
