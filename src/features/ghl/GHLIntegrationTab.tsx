@@ -113,7 +113,7 @@ export function GHLIntegrationTab() {
   }
 
   async function handleDisconnect() {
-    if (!window.confirm('Disconnect GoHighLevel? Stored tokens will be removed and contact sync will stop.')) return
+    if (!window.confirm('Disconnect DIGI5Y? Stored tokens will be removed and contact sync will stop.')) return
     setDisconnecting(true)
     setActionError(null)
     const { data, error } = await supabase.functions.invoke('ghl-disconnect')
@@ -146,9 +146,9 @@ export function GHLIntegrationTab() {
 
       {/* Section header */}
       <div>
-        <h2 className="text-lg font-semibold text-gray-900">GoHighLevel Integration</h2>
+        <h2 className="text-lg font-semibold text-gray-900">DIGI5Y Integration</h2>
         <p className="text-sm text-gray-500 mt-1">
-          Connect DIGITRACKER to your GHL sub-account to sync contacts, push time data, and automate CRM workflows.
+          Connect DIGITRACKER to your DIGI5Y sub-account to sync contacts, push time data, and automate CRM workflows.
         </p>
       </div>
 
@@ -222,7 +222,7 @@ export function GHLIntegrationTab() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-gray-900">Synced Contacts</p>
-                <p className="text-xs text-gray-500">From GHL webhooks — up to 50 shown</p>
+                <p className="text-xs text-gray-500">From DIGI5Y webhooks — up to 50 shown</p>
               </div>
               <button
                 onClick={() => setShowContacts(v => !v)}
@@ -266,7 +266,7 @@ export function GHLIntegrationTab() {
           <div>
             <p className="font-semibold text-gray-900 text-lg">Not Connected</p>
             <p className="text-sm text-gray-500 mt-1 max-w-xs mx-auto">
-              Link your GoHighLevel sub-account to sync contacts and automate data flows with DIGITRACKER.
+              Link your DIGI5Y sub-account to sync contacts and automate data flows with DIGITRACKER.
             </p>
           </div>
 
@@ -275,12 +275,12 @@ export function GHLIntegrationTab() {
               href={buildOAuthUrl()}
               className="inline-flex items-center gap-2 bg-violet-600 text-white rounded-xl px-6 py-3 text-sm font-semibold hover:bg-violet-700 active:bg-violet-800 transition-colors"
             >
-              Connect GoHighLevel →
+              Connect DIGI5Y →
             </a>
           ) : (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-700 text-left max-w-sm mx-auto">
-              <strong>Setup required:</strong> The GHL Marketplace App credentials have not been configured yet.
-              Contact your platform administrator or complete the GHL Marketplace App registration.
+              <strong>Setup required:</strong> The DIGI5Y Marketplace App credentials have not been configured yet.
+              Contact your platform administrator or complete the DIGI5Y Marketplace App registration.
             </div>
           )}
         </div>
@@ -288,12 +288,12 @@ export function GHLIntegrationTab() {
 
       {/* ── What syncs ──────────────────────────────────────────────────── */}
       <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
-        <h3 className="text-sm font-semibold text-gray-900">What syncs between DIGITRACKER &amp; GHL?</h3>
+        <h3 className="text-sm font-semibold text-gray-900">What syncs between DIGITRACKER &amp; DIGI5Y?</h3>
         <ul className="space-y-3">
           {[
-            { icon: '👤', label: 'Contacts',  desc: 'GHL contacts mirrored as potential team members' },
-            { icon: '🔔', label: 'Events',    desc: 'Real-time contact create/update events received from GHL' },
-            { icon: '🔌', label: 'Install state', desc: 'App install/uninstall from GHL kept in sync automatically' },
+            { icon: '👤', label: 'Contacts',  desc: 'DIGI5Y contacts mirrored as potential team members' },
+            { icon: '🔔', label: 'Events',    desc: 'Real-time contact create/update events received from DIGI5Y' },
+            { icon: '🔌', label: 'Install state', desc: 'App install/uninstall from DIGI5Y kept in sync automatically' },
           ].map(item => (
             <li key={item.label} className="flex items-start gap-3 text-sm">
               <span className="text-lg flex-shrink-0">{item.icon}</span>
@@ -312,7 +312,7 @@ export function GHLIntegrationTab() {
         <div>
           <h3 className="text-sm font-semibold text-gray-900">Marketplace App Configuration</h3>
           <p className="text-xs text-gray-500 mt-0.5">
-            Register these URLs in your GHL Marketplace Developer app settings.
+            Register these URLs in your DIGI5Y Marketplace Developer app settings.
           </p>
         </div>
         <div>

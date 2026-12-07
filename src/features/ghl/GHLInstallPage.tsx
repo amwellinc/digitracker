@@ -6,7 +6,7 @@ export function GHLInstallPage() {
         <div className="flex flex-col items-center text-center">
           <img src="/logo.png" alt="DIGITRACKER" className="w-16 h-16 object-contain mb-3" />
           <h1 className="text-2xl font-bold tracking-tight">DIGITRACKER</h1>
-          <p className="text-xs text-gray-400 mt-0.5">By DIGI5Y · GoHighLevel Marketplace App</p>
+          <p className="text-xs text-gray-400 mt-0.5">By DIGI5Y · DIGI5Y Marketplace App</p>
         </div>
 
         {/* Feature list */}
@@ -16,7 +16,7 @@ export function GHLInstallPage() {
             'Task and KPI management',
             'Leave & schedule management',
             'HR document storage',
-            'Real-time GHL contact sync',
+            'Real-time DIGI5Y contact sync',
             'Multi-role team access',
           ].map(f => (
             <div key={f} className="flex items-start gap-2.5">

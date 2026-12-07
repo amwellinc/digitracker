@@ -24,12 +24,12 @@ function readHashResult(): HashResult {
 }
 
 const KNOWN_ERRORS: Record<string, string> = {
-  token_exchange_failed: 'Failed to exchange OAuth token with GoHighLevel. Please try again.',
+  token_exchange_failed: 'Failed to exchange OAuth token with DIGI5Y. Please try again.',
   db_error:              'Failed to save the connection. Please try again.',
-  missing_params:        'Incomplete OAuth response from GHL. Please try again.',
-  not_configured:        'GHL OAuth is not configured yet. Contact your administrator.',
+  missing_params:        'Incomplete OAuth response from DIGI5Y. Please try again.',
+  not_configured:        'DIGI5Y OAuth is not configured yet. Contact your administrator.',
   network_error:         'Network error during token exchange. Please check your connection.',
-  access_denied:         'You cancelled the GoHighLevel authorization. No changes were made.',
+  access_denied:         'You cancelled the DIGI5Y authorization. No changes were made.',
 }
 
 export function GHLConnectedPage() {
@@ -53,9 +53,9 @@ export function GHLConnectedPage() {
               ✅
             </div>
             <div>
-              <h1 className="text-xl font-bold text-gray-900">GoHighLevel Connected!</h1>
+              <h1 className="text-xl font-bold text-gray-900">DIGI5Y Connected!</h1>
               <p className="text-sm text-gray-500 mt-1.5">
-                Your GHL sub-account has been successfully linked to DIGITRACKER.
+                Your DIGI5Y sub-account has been successfully linked to DIGITRACKER.
               </p>
               {result.locationId && (
                 <p className="text-xs text-gray-400 mt-2 font-mono">Location: {result.locationId}</p>
