@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
 import type { User } from '@/types'
-import { fmtAmount, PAYMENT_MODES, type PayrollRun } from './payrollShared'
+import { CURRENCIES, fmtAmount, parseBaseAmount, PAYMENT_MODES, type BaseAmount, type PayrollRun } from './payrollShared'
+import { fetchRunBaseAmounts } from './payrollBaseAmounts'
 import { PayrollRunForm } from './PayrollRunForm'
 import { PayslipView } from './PayslipView'
 
@@ -13,7 +14,13 @@ interface Props {
 
 export function GeneratePayrollPanel({ isManager, users }: Props) {
   const { user } = useAuth()
+  // Base (accounting) currency amounts are Admin-only: never Managers or Staff.
+  const isAdmin = user?.role === 'Admin' || user?.role === 'Super-Admin'
   const [runs, setRuns] = useState<PayrollRun[]>([])
+  const [baseByRun, setBaseByRun] = useState<Record<string, BaseAmount>>({})
+  const [baseCurrency, setBaseCurrency] = useState('SGD')
+  const [baseAmount, setBaseAmount] = useState('')
+  const [paymentError, setPaymentError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [filterUser, setFilterUser] = useState('all')
   const [showForm, setShowForm] = useState(false)
@@ -44,7 +51,15 @@ export function GeneratePayrollPanel({ isManager, users }: Props) {
         setActionError(`Could not load payroll records: ${error.message}`)
         setRuns([])
       } else {
-        setRuns((data as PayrollRun[]) ?? [])
+        const rows = (data as PayrollRun[]) ?? []
+        setRuns(rows)
+        if (isAdmin) {
+          try {
+            setBaseByRun(await fetchRunBaseAmounts(rows.map(r => r.id)))
+          } catch (baseError) {
+            setActionError(baseError instanceof Error ? baseError.message : 'Could not load base currency amounts.')
+          }
+        }
       }
     } catch (error) {
       setActionError(`Could not load payroll records: ${error instanceof Error ? error.message : 'Unexpected error'}`)
@@ -52,7 +67,7 @@ export function GeneratePayrollPanel({ isManager, users }: Props) {
     } finally {
       setLoading(false)
     }
-  }, [user, isManager])
+  }, [user, isManager, isAdmin])
 
   useEffect(() => { void fetchRuns() }, [fetchRuns])
 
@@ -103,6 +118,9 @@ export function GeneratePayrollPanel({ isManager, users }: Props) {
 
   async function confirmPayment() {
     if (!user || !payingRun) return
+    const base = isAdmin ? parseBaseAmount(baseCurrency, baseAmount) : { ok: true as const, value: null }
+    if (!base.ok) { setPaymentError(base.error); return }
+    setPaymentError(null)
     setSavingPayment(true)
     setActionError(null)
     setActionNotice(null)
@@ -111,6 +129,7 @@ export function GeneratePayrollPanel({ isManager, users }: Props) {
         p_run_id: payingRun.id,
         p_payment_mode: paymentMode,
         p_payment_reference: paymentReference.trim() || null,
+        ...(base.value ? { p_base_currency: base.value.base_currency, p_base_amount: base.value.base_amount } : {}),
       })
       if (error) {
         setActionError(`Could not record payment: ${error.message}`)
@@ -128,6 +147,10 @@ export function GeneratePayrollPanel({ isManager, users }: Props) {
         payment_reference: paymentReference.trim() || null,
       }
       setRuns(prev => prev.map(item => item.id === paidRun.id ? paidRun : item))
+      if (base.value) {
+        const recorded = base.value
+        setBaseByRun(prev => ({ ...prev, [paidRun.id]: recorded }))
+      }
       setPayingRun(null)
       setPaymentReference('')
       setSavingPayment(false)
@@ -144,6 +167,9 @@ export function GeneratePayrollPanel({ isManager, users }: Props) {
   function openPayment(run: PayrollRun) {
     setPaymentMode(PAYMENT_MODES[0])
     setPaymentReference('')
+    setBaseCurrency('SGD')
+    setBaseAmount('')
+    setPaymentError(null)
     setPayingRun(run)
   }
 
@@ -193,6 +219,7 @@ export function GeneratePayrollPanel({ isManager, users }: Props) {
                   {isManager && <th className="text-left px-4 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap">Employee</th>}
                   <th className="text-right px-4 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap">Gross</th>
                   <th className="text-right px-4 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap">Net Pay</th>
+                  {isAdmin && <th className="text-right px-4 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap">Base Amount</th>}
                   {isManager && <th className="text-left px-4 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap">Payment</th>}
                   <th className="px-4 py-2.5" />
                 </tr>
@@ -215,6 +242,11 @@ export function GeneratePayrollPanel({ isManager, users }: Props) {
                     <td className="px-4 py-3 text-right whitespace-nowrap font-mono font-semibold text-gray-900">
                       {fmtAmount(r.net_pay, r.currency)}
                     </td>
+                    {isAdmin && (
+                      <td className="px-4 py-3 text-right whitespace-nowrap font-mono text-xs text-amber-800">
+                        {baseByRun[r.id] ? fmtAmount(baseByRun[r.id].base_amount, baseByRun[r.id].base_currency) : <span className="text-gray-300">—</span>}
+                      </td>
+                    )}
                     {isManager && (
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -302,6 +334,29 @@ export function GeneratePayrollPanel({ isManager, users }: Props) {
                 <input value={paymentReference} onChange={event => setPaymentReference(event.target.value)}
                   maxLength={120} className="input mt-1 text-sm" placeholder="Transaction or cheque reference" />
               </label>
+              {isAdmin && (
+                <fieldset className="rounded-lg border border-dashed border-gray-200 bg-gray-50/60 p-3">
+                  <legend className="px-1 text-xs font-semibold text-gray-700">
+                    Base currency <span className="font-normal text-gray-400">(optional · Admin only, not shown to staff)</span>
+                  </legend>
+                  <p className="mb-2 text-xs text-gray-500">What this payment cost in the currency your business accounts in.</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block text-xs font-medium text-gray-600">
+                      Base Currency
+                      <select value={baseCurrency} onChange={event => setBaseCurrency(event.target.value)} className="input mt-1 text-sm">
+                        {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-medium text-gray-600">
+                      Base Amount
+                      <input type="number" step="0.01" min="0.01" value={baseAmount}
+                        onChange={event => setBaseAmount(event.target.value)}
+                        placeholder="0.00" className="input mt-1 text-sm font-mono" />
+                    </label>
+                  </div>
+                </fieldset>
+              )}
+              {paymentError && <p role="alert" className="text-xs text-red-600">{paymentError}</p>}
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setPayingRun(null)} disabled={savingPayment}

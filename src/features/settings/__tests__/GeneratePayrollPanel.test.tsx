@@ -38,18 +38,23 @@ const mocked = vi.hoisted(() => {
     select: vi.fn(),
     order: vi.fn(),
     eq: vi.fn(),
+    in: vi.fn(),
     then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
       Promise.resolve({ data: [run], error: null }).then(resolve, reject),
   }
   query.select.mockReturnValue(query)
   query.order.mockReturnValue(query)
   query.eq.mockReturnValue(query)
+  query.in.mockReturnValue({
+    then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+      Promise.resolve({ data: [], error: null }).then(resolve, reject),
+  })
   return {
     run,
     query,
     rpc: vi.fn(),
     invoke: vi.fn(),
-    user: { id: 'admin-1', role: 'Admin', sub_account: 'AM333' },
+    user: { id: 'admin-1', role: 'Admin', sub_account: 'AM333' } as { id: string; role: string; sub_account: string },
   }
 })
 
@@ -72,6 +77,8 @@ const staff = { id: 'staff-1', name: 'Sam Staff', email: 'sam@example.com' } as 
 
 describe('GeneratePayrollPanel payment confirmation', () => {
   beforeEach(() => {
+    mocked.user = { id: 'admin-1', role: 'Admin', sub_account: 'AM333' }
+    mocked.query.in.mockClear()
     mocked.rpc.mockReset().mockResolvedValue({ data: {}, error: null })
     mocked.invoke.mockReset().mockResolvedValue({
       data: { sent: true, sent_at: '2026-11-30T12:00:00Z' },
@@ -112,5 +119,46 @@ describe('GeneratePayrollPanel payment confirmation', () => {
 
     expect(await screen.findByText('Could not record payment: Payment update failed')).toBeInTheDocument()
     expect(mocked.invoke).not.toHaveBeenCalled()
+  })
+
+  it('lets an Admin record the base currency amount with the payment', async () => {
+    render(<GeneratePayrollPanel isManager users={[staff]} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark Paid' }))
+    fireEvent.change(screen.getByLabelText('Base Currency'), { target: { value: 'SGD' } })
+    fireEvent.change(screen.getByLabelText('Base Amount'), { target: { value: '523.90' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Paid & Email Payslip' }))
+
+    await waitFor(() => {
+      expect(mocked.rpc).toHaveBeenCalledWith('mark_payroll_run_paid', {
+        p_run_id: 'run-1',
+        p_payment_mode: 'Bank Transfer',
+        p_payment_reference: null,
+        p_base_currency: 'SGD',
+        p_base_amount: 523.9,
+      })
+    })
+    expect(await screen.findByText('SGD 523.90')).toBeInTheDocument()
+  })
+
+  it('blocks an invalid base amount before recording payment', async () => {
+    render(<GeneratePayrollPanel isManager users={[staff]} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark Paid' }))
+    fireEvent.change(screen.getByLabelText('Base Amount'), { target: { value: '-5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Paid & Email Payslip' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid base amount, or leave it blank.')
+    expect(mocked.rpc).not.toHaveBeenCalled()
+  })
+
+  it('never shows or requests base amounts for a Manager', async () => {
+    mocked.user = { id: 'mgr-1', role: 'Manager', sub_account: 'AM333' }
+    render(<GeneratePayrollPanel isManager users={[staff]} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark Paid' }))
+    expect(screen.queryByLabelText('Base Amount')).not.toBeInTheDocument()
+    expect(screen.queryByText('Base Amount')).not.toBeInTheDocument()
+    expect(mocked.query.in).not.toHaveBeenCalled()
   })
 })

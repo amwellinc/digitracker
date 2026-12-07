@@ -6,6 +6,7 @@ import { todayInTz } from '@/lib/timezone'
 import { useSubAccountTimezone } from '@/hooks/useSubAccountTimezone'
 import { CURRENCIES, fmtAmount, parseBaseAmount, PAYMENT_MODES } from './payrollShared'
 import type { BaseAmount } from './payrollShared'
+import { fetchEntryBaseAmounts } from './payrollBaseAmounts'
 import { PayrollSettingsPanel } from './PayrollSettingsPanel'
 import { GeneratePayrollPanel } from './GeneratePayrollPanel'
 import { PayrollReportExport } from './PayrollReportExport'
@@ -102,17 +103,11 @@ export function PayrollTab() {
   }, [user, isManager, isAdmin])
 
   async function fetchBaseAmounts(entryIds: string[]) {
-    if (entryIds.length === 0) { setBaseAmounts({}); return }
-    const { data, error } = await supabase
-      .from('payroll_entry_base_amounts')
-      .select('entry_id, base_currency, base_amount')
-      .in('entry_id', entryIds)
-    if (error) {
-      setMsg({ type: 'error', text: `Could not load base currency amounts: ${error.message}` })
-      return
+    try {
+      setBaseAmounts(await fetchEntryBaseAmounts(entryIds))
+    } catch (error) {
+      setMsg({ type: 'error', text: error instanceof Error ? error.message : 'Could not load base currency amounts.' })
     }
-    const rows = (data as (BaseAmount & { entry_id: string })[]) ?? []
-    setBaseAmounts(Object.fromEntries(rows.map(r => [r.entry_id, { base_currency: r.base_currency, base_amount: Number(r.base_amount) }])))
   }
 
   useEffect(() => {

@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/hooks/useAuth'
 import { downloadCsv } from '@/lib/reportData'
 import { fmtAmount, toPayrollCsv, type BaseAmount, type PayrollCsvCell } from './payrollShared'
+import { fetchEntryBaseAmounts, fetchRunBaseAmounts } from './payrollBaseAmounts'
 
 interface PayrollRunRecord {
   id: string
@@ -115,6 +116,7 @@ function mapReportRows(
   runs: PayrollRunRecord[],
   entries: PaymentEntryRecord[],
   baseByEntry: Record<string, BaseAmount>,
+  baseByRun: Record<string, BaseAmount>,
 ): PayrollReportRow[] {
   const payrollRows = runs.map(run => ({
     type: 'Payroll' as const,
@@ -146,7 +148,7 @@ function mapReportRows(
     paidAt: dateLabel(run.paid_at),
     payslipSentAt: dateLabel(run.payslip_sent_at),
     enteredBy: run.paid_by_user?.name ?? run.creator?.name ?? '',
-    base: null,
+    base: baseByRun[run.id] ?? null,
   }))
   const paymentRows = entries.map(entry => ({
     type: 'Payment entry' as const,
@@ -186,16 +188,6 @@ export function PayrollReportExport() {
   // Base (accounting) currency amounts are Admin-only: never Managers or Staff.
   const isAdmin = user.role === 'Admin' || user.role === 'Super-Admin'
 
-  async function loadBaseAmounts(entryIds: string[]): Promise<Record<string, BaseAmount>> {
-    if (!isAdmin || entryIds.length === 0) return {}
-    const { data, error: baseError } = await supabase
-      .from('payroll_entry_base_amounts')
-      .select('entry_id, base_currency, base_amount')
-      .in('entry_id', entryIds)
-    if (baseError) throw new Error(`Could not load base currency amounts: ${baseError.message}`)
-    const rows = (data ?? []) as (BaseAmount & { entry_id: string })[]
-    return Object.fromEntries(rows.map(r => [r.entry_id, { base_currency: r.base_currency, base_amount: Number(r.base_amount) }]))
-  }
 
   async function loadReport(): Promise<PayrollReportRow[] | null> {
     setLoading(true)
@@ -212,13 +204,12 @@ export function PayrollReportExport() {
       ])
       const queryError = runsResult.error ?? entriesResult.error
       if (queryError) throw new Error(queryError.message)
+      const runs = (runsResult.data ?? []) as PayrollRunRecord[]
       const entries = (entriesResult.data ?? []) as PaymentEntryRecord[]
-      const baseByEntry = await loadBaseAmounts(entries.map(e => e.id))
-      const rows = mapReportRows(
-        (runsResult.data ?? []) as PayrollRunRecord[],
-        entries,
-        baseByEntry,
-      )
+      const [baseByEntry, baseByRun] = isAdmin
+        ? await Promise.all([fetchEntryBaseAmounts(entries.map(e => e.id)), fetchRunBaseAmounts(runs.map(r => r.id))])
+        : [{}, {}]
+      const rows = mapReportRows(runs, entries, baseByEntry, baseByRun)
       setReport(rows)
       return rows
     } catch (loadError) {
