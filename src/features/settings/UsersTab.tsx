@@ -72,6 +72,7 @@ export function UsersTab() {
   const [departments, setDepartments] = useState<Department[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch]   = useState('')
+  const [showArchived, setShowArchived] = useState(false)
 
   const [showAddModal, setShowAddModal]   = useState(false)
   const [viewUser, setViewUser]           = useState<User | null>(null)
@@ -329,6 +330,13 @@ export function UsersTab() {
     if (viewUser?.id === u.id) setViewUser({ ...viewUser, status: nextStatus })
   }
 
+  function confirmToggleArchive(u: User) {
+    const question = u.status === 'suspended'
+      ? `Restore ${u.name}? They will be able to log in again immediately.`
+      : `Archive ${u.name}? They will lose all access immediately. Their tasks, time logs and history are kept and stay visible to you. You can restore them at any time.`
+    if (window.confirm(question)) void toggleSuspend(u)
+  }
+
   // Files live in Supabase Storage, not the database — a DB cascade delete
   // never touches them, so they'd otherwise be orphaned forever. Every file
   // for this user lives under `<user_id>/…` in these buckets by convention.
@@ -346,9 +354,24 @@ export function UsersTab() {
   // downloadable archive file before the row (and everything cascading from
   // it) is removed.
   async function handleDelete() {
-    if (!deleteUser || deleteUser.status !== 'suspended' || !currentUser) return
+    if (!deleteUser || !currentUser || deleteUser.id === currentUser.id) return
     setDeleting(true)
     setDeleteError(null)
+
+    // The server only lets an archived (suspended) account be deleted, so an
+    // active user is archived first as part of the same confirmed action.
+    if (deleteUser.status !== 'suspended') {
+      const { data: suspendData, error: suspendFnError } = await supabase.functions.invoke('admin-set-suspension', {
+        body: { targetUserId: deleteUser.id, suspended: true },
+      })
+      const suspendError = await extractFunctionError(suspendFnError, suspendData)
+      if (suspendError) {
+        setDeleting(false)
+        setDeleteError(`Could not archive user before deleting: ${suspendError}`)
+        return
+      }
+      void fetchUsers()
+    }
 
     const { data: snapshot, error: snapshotError } = await supabase
       .rpc('build_user_archive_snapshot', { p_user_id: deleteUser.id })
@@ -472,9 +495,12 @@ export function UsersTab() {
   }
 
   const managers = users.filter(u => (u.role === 'Manager' || u.role === 'Admin') && u.status === 'active')
+  const archivedCount = users.filter(u => u.status === 'suspended').length
   const filtered = users.filter(u =>
-    u.name.toLowerCase().includes(search.toLowerCase()) ||
-    u.email.toLowerCase().includes(search.toLowerCase())
+    (showArchived || u.status !== 'suspended') && (
+      u.name.toLowerCase().includes(search.toLowerCase()) ||
+      u.email.toLowerCase().includes(search.toLowerCase())
+    )
   )
 
   return (
@@ -547,13 +573,22 @@ export function UsersTab() {
       </div>
 
       {/* Search */}
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-4">
         <input
           placeholder="Search by name or email…"
           value={search}
           onChange={e => setSearch(e.target.value)}
           className="w-full max-w-xs border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
         />
+        <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={showArchived}
+            onChange={e => setShowArchived(e.target.checked)}
+            className="rounded border-gray-300 text-violet-600 focus:ring-violet-500"
+          />
+          Show archived ({archivedCount})
+        </label>
       </div>
 
       {/* Table */}
@@ -577,7 +612,7 @@ export function UsersTab() {
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={7} className="text-center py-10 text-gray-400">
-                    {search ? 'No users match your search.' : 'No users yet. Add your first user.'}
+                    {search ? 'No users match your search.' : archivedCount > 0 && !showArchived ? 'No active users. Tick "Show archived" to see archived users.' : 'No users yet. Add your first user.'}
                   </td>
                 </tr>
               )}
@@ -623,7 +658,7 @@ export function UsersTab() {
                       <span className={`inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full ${
                         u.status === 'suspended' ? 'bg-gray-200 text-gray-600' : 'bg-emerald-50 text-emerald-700'
                       }`}>
-                        {u.status === 'suspended' ? 'Suspended' : 'Active'}
+                        {u.status === 'suspended' ? 'Archived' : 'Active'}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-gray-600 text-sm whitespace-nowrap">{manager?.name ?? <span className="text-gray-300">—</span>}</td>
@@ -661,11 +696,7 @@ export function UsersTab() {
                           Edit
                         </button>
                         <button
-                          onClick={() => !isSelf && window.confirm(
-                            u.status === 'suspended'
-                              ? `Reactivate ${u.name}? They will be able to log in again immediately.`
-                              : `Suspend ${u.name}? They will lose all access immediately. Existing tasks and history are kept and remain visible to you.`
-                          ) && void toggleSuspend(u)}
+                          onClick={() => !isSelf && confirmToggleArchive(u)}
                           disabled={isSelf || suspendingId === u.id}
                           className={`text-xs font-semibold rounded-md px-3 py-1.5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
                             u.status === 'suspended'
@@ -673,12 +704,12 @@ export function UsersTab() {
                               : 'text-amber-700 bg-amber-100 hover:bg-amber-200'
                           }`}
                         >
-                          {suspendingId === u.id ? '⏳' : u.status === 'suspended' ? 'Reactivate' : 'Suspend'}
+                          {suspendingId === u.id ? '⏳' : u.status === 'suspended' ? 'Restore' : 'Archive'}
                         </button>
                         <button
-                          onClick={() => !isSelf && u.status === 'suspended' && setDeleteUser(u)}
-                          disabled={isSelf || u.status !== 'suspended'}
-                          title={u.status !== 'suspended' ? 'Suspend this user before deleting' : undefined}
+                          onClick={() => !isSelf && setDeleteUser(u)}
+                          disabled={isSelf}
+                          title={isSelf ? 'You cannot delete your own account' : undefined}
                           className="text-xs font-semibold text-white bg-red-500 hover:bg-red-600 rounded-md px-3 py-1.5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                         >
                           Delete
@@ -697,9 +728,10 @@ export function UsersTab() {
       {viewUser && !editUser && !deleteUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setViewUser(null)}>
           <div
-            className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden"
             onClick={e => e.stopPropagation()}
           >
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pb-4">
             {/* Profile header */}
             <div className="relative bg-gradient-to-br from-violet-600 to-violet-800 px-6 pt-8 pb-16">
               <button
@@ -778,16 +810,30 @@ export function UsersTab() {
                 {new Date(viewUser.created_at).toLocaleDateString('en-SG', { year: 'numeric', month: 'long', day: 'numeric' })}
               </ProfileRow>
             </div>
+            </div>
 
-            {/* Actions */}
-            <div className="flex items-center justify-between px-4 py-4">
-              <button
-                onClick={() => { setDeleteUser(viewUser); setViewUser(null) }}
-                disabled={viewUser.id === currentUser?.id}
-                className="text-sm font-semibold text-white bg-red-500 hover:bg-red-600 rounded-lg px-4 py-2 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-              >
-                Delete User
-              </button>
+            {/* Actions — pinned below the scrollable profile */}
+            <div className="flex items-center justify-between gap-2 px-4 py-4 border-t border-gray-100 flex-shrink-0">
+              <div className="flex gap-2">
+                <button
+                  onClick={() => { setDeleteUser(viewUser); setViewUser(null) }}
+                  disabled={viewUser.id === currentUser?.id}
+                  className="text-sm font-semibold text-white bg-red-500 hover:bg-red-600 rounded-lg px-3 py-2 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                >
+                  Delete
+                </button>
+                <button
+                  onClick={() => confirmToggleArchive(viewUser)}
+                  disabled={viewUser.id === currentUser?.id || suspendingId === viewUser.id}
+                  className={`text-sm font-semibold rounded-lg px-3 py-2 disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${
+                    viewUser.status === 'suspended'
+                      ? 'text-white bg-emerald-600 hover:bg-emerald-700'
+                      : 'text-amber-700 bg-amber-100 hover:bg-amber-200'
+                  }`}
+                >
+                  {suspendingId === viewUser.id ? '⏳' : viewUser.status === 'suspended' ? 'Restore' : 'Archive'}
+                </button>
+              </div>
               <div className="flex gap-2">
                 <button onClick={() => setViewUser(null)} className="btn-ghost text-sm">
                   Close
@@ -1002,6 +1048,12 @@ export function UsersTab() {
           <p className="text-sm text-gray-600 mb-1">
             Are you sure you want to permanently delete <strong>{deleteUser.name}</strong>?
           </p>
+          {deleteUser.status !== 'suspended' && (
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 mb-2">
+              This user is still active. They will be archived (locked out) first, then deleted.
+              If you only want to remove their access, use <strong>Archive</strong> instead — it keeps everything and can be restored.
+            </p>
+          )}
           <p className="text-xs text-gray-400 mb-5">
             A full record (profile, time logs, leave, tasks, KPIs, documents) is saved to the Archive
             first, then everything is permanently purged. This cannot be undone.

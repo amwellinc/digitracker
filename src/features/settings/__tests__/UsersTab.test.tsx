@@ -517,6 +517,8 @@ describe('UsersTab — Delete User also removes the Auth account', () => {
   })
 
   async function openDeleteAndConfirm() {
+    // Archived users are hidden from the list until "Show archived" is ticked.
+    await userEvent.click(await screen.findByLabelText(/show archived/i))
     await waitFor(() => expect(screen.getByText('cecillia@amwelltechnologies.com')).toBeInTheDocument())
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await userEvent.click(screen.getByRole('button', { name: /archive & delete/i }))
@@ -558,5 +560,74 @@ describe('UsersTab — Delete User also removes the Auth account', () => {
 
     await waitFor(() => expect(screen.getByText(/could not reach the authentication service/i)).toBeInTheDocument())
     expect(rpcMock).not.toHaveBeenCalledWith('archive_and_delete_user', expect.anything())
+  })
+})
+
+// Regression tests: Delete used to be disabled (table) or silently do nothing
+// (View popup) for an active user, because the server only deletes archived
+// (suspended) accounts. Delete now archives the user first, then deletes.
+describe('UsersTab — Delete and Archive an active user', () => {
+  beforeEach(() => {
+    orderMock.mockClear().mockResolvedValue({ data: [cecillia] })
+    functionsInvokeMock.mockReset().mockResolvedValue({ data: { success: true }, error: null })
+    rpcMock.mockClear()
+    storageUploadMock.mockClear().mockResolvedValue({ error: null })
+    storageListMock.mockClear().mockResolvedValue({ data: [], error: null })
+  })
+
+  it('archives an active user first, then deletes them', async () => {
+    render(
+      <AuthContext.Provider value={makeCtx()}>
+        <UsersTab />
+      </AuthContext.Provider>
+    )
+
+    await waitFor(() => expect(screen.getByText('cecillia@amwelltechnologies.com')).toBeInTheDocument())
+    const deleteButton = screen.getByRole('button', { name: 'Delete' })
+    expect(deleteButton).toBeEnabled()
+    await userEvent.click(deleteButton)
+    expect(screen.getByText(/still active/i)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /archive & delete/i }))
+
+    await waitFor(() => expect(rpcMock).toHaveBeenCalledWith('archive_and_delete_user', expect.anything()))
+    expect(functionsInvokeMock.mock.calls[0]).toEqual(['admin-set-suspension', {
+      body: { targetUserId: 'user-cecillia', suspended: true },
+    }])
+    expect(functionsInvokeMock).toHaveBeenCalledWith('admin-delete-user-auth', { body: { targetUserId: 'user-cecillia' } })
+  })
+
+  it('stops and shows the error if archiving before delete fails', async () => {
+    functionsInvokeMock.mockResolvedValueOnce({ data: { error: 'Only Admins can suspend users' }, error: null })
+
+    render(
+      <AuthContext.Provider value={makeCtx()}>
+        <UsersTab />
+      </AuthContext.Provider>
+    )
+
+    await waitFor(() => expect(screen.getByText('cecillia@amwelltechnologies.com')).toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await userEvent.click(screen.getByRole('button', { name: /archive & delete/i }))
+
+    await waitFor(() => expect(screen.getByText(/could not archive user before deleting/i)).toBeInTheDocument())
+    expect(rpcMock).not.toHaveBeenCalledWith('build_user_archive_snapshot', expect.anything())
+    expect(functionsInvokeMock).not.toHaveBeenCalledWith('admin-delete-user-auth', expect.anything())
+  })
+
+  it('archives a user from the row Archive button', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(
+      <AuthContext.Provider value={makeCtx()}>
+        <UsersTab />
+      </AuthContext.Provider>
+    )
+
+    await waitFor(() => expect(screen.getByText('cecillia@amwelltechnologies.com')).toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+    await waitFor(() => expect(functionsInvokeMock).toHaveBeenCalledWith('admin-set-suspension', {
+      body: { targetUserId: 'user-cecillia', suspended: true },
+    }))
+    confirmSpy.mockRestore()
   })
 })
